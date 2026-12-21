@@ -1,0 +1,6 @@
+{
+  "name": "Aether Studio",
+  "description": "Dark-mode AI workspace uniting text chat, image creation, voice synthesis, live charts, local folders, and cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

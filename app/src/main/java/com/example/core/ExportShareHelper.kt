@@ -1,0 +1,178 @@
+package com.example.core
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
+import com.example.data.local.EntryEntity
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+enum class ExportFormat(val extension: String, val mimeType: String, val label: String) {
+    MARKDOWN("md", "text/markdown", "Markdown"),
+    TEXT("txt", "text/plain", "Plain Text"),
+    JSON("json", "application/json", "JSON"),
+    CSV("csv", "text/csv", "CSV"),
+}
+
+object ExportShareHelper {
+
+    private fun exportsDir(context: Context): File =
+        File(context.cacheDir, "exports").apply { mkdirs() }
+
+    private fun safeFileName(title: String, ext: String): String {
+        val slug = title.lowercase(Locale.US)
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+            .take(40)
+            .ifBlank { "aether_export" }
+        val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        return "${slug}_$ts.$ext"
+    }
+
+    fun copyToClipboard(context: Context, label: String, text: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    }
+
+    fun shareText(context: Context, subject: String, text: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share via"))
+    }
+
+    fun exportFile(context: Context, title: String, content: String, format: ExportFormat) {
+        val file = File(exportsDir(context), safeFileName(title, format.extension))
+        file.writeText(content)
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = format.mimeType
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Export ${format.label}"))
+    }
+
+    fun shareExistingFile(context: Context, file: File, mimeType: String, title: String) {
+        if (!file.exists()) return
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Export $title"))
+    }
+
+    fun formatEntry(entry: EntryEntity, format: ExportFormat): String {
+        val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(entry.createdAtMillis))
+        val tags = entry.tagsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        return when (format) {
+            ExportFormat.MARKDOWN -> buildString {
+                appendLine("# ${entry.title}")
+                appendLine()
+                appendLine("- **Type:** ${entry.entryType}")
+                appendLine("- **Model:** `${entry.modelUsed}`")
+                appendLine("- **Category:** ${entry.category}")
+                appendLine("- **Created:** $dateStr")
+                if (tags.isNotEmpty()) appendLine("- **Tags:** ${tags.joinToString(", ") { "#$it" }}")
+                if (!entry.shareId.isNullOrBlank()) {
+                    appendLine("- **Share Link:** https://aether.studio/s/${entry.shareId}")
+                }
+                appendLine()
+                appendLine("## Prompt")
+                appendLine(entry.prompt)
+                appendLine()
+                appendLine("## Output")
+                appendLine(entry.outputText)
+            }
+            ExportFormat.TEXT -> buildString {
+                appendLine("${entry.title} (${entry.entryType})")
+                appendLine("Date: $dateStr | Model: ${entry.modelUsed}")
+                if (tags.isNotEmpty()) appendLine("Tags: ${tags.joinToString(", ")}")
+                appendLine("--- PROMPT ---")
+                appendLine(entry.prompt)
+                appendLine("--- OUTPUT ---")
+                appendLine(entry.outputText)
+            }
+            ExportFormat.JSON -> JSONObject().apply {
+                put("id", entry.id)
+                put("entryType", entry.entryType)
+                put("title", entry.title)
+                put("prompt", entry.prompt)
+                put("outputText", entry.outputText)
+                put("modelUsed", entry.modelUsed)
+                put("category", entry.category)
+                put("tags", JSONArray(tags))
+                put("status", entry.status)
+                put("latencyMs", entry.latencyMs)
+                put("shareLink", entry.shareId?.let { "https://aether.studio/s/$it" } ?: JSONObject.NULL)
+                put("createdAt", dateStr)
+            }.toString(2)
+            ExportFormat.CSV -> {
+                fun esc(v: String) = "\"${v.replace("\"", "\"\"").replace("\n", " ")}\""
+                buildString {
+                    appendLine("id,type,title,category,tags,model,status,latencyMs,prompt,output,createdAt")
+                    appendLine(
+                        listOf(
+                            entry.id, entry.entryType, entry.title, entry.category,
+                            tags.joinToString(";"), entry.modelUsed, entry.status,
+                            entry.latencyMs.toString(), entry.prompt, entry.outputText, dateStr
+                        ).joinToString(",") { esc(it) }
+                    )
+                }
+            }
+        }
+    }
+
+    fun formatBundle(entries: List<EntryEntity>, format: ExportFormat): String {
+        return when (format) {
+            ExportFormat.JSON -> JSONArray().apply {
+                entries.forEach { entry ->
+                    put(JSONObject(formatEntry(entry, ExportFormat.JSON)))
+                }
+            }.toString(2)
+            ExportFormat.CSV -> {
+                fun esc(v: String) = "\"${v.replace("\"", "\"\"").replace("\n", " ")}\""
+                buildString {
+                    appendLine("id,type,title,category,tags,model,status,latencyMs,prompt,output,createdAt")
+                    entries.forEach { entry ->
+                        val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+                            .format(Date(entry.createdAtMillis))
+                        appendLine(
+                            listOf(
+                                entry.id, entry.entryType, entry.title, entry.category,
+                                entry.tagsCsv, entry.modelUsed, entry.status,
+                                entry.latencyMs.toString(), entry.prompt, entry.outputText, dateStr
+                            ).joinToString(",") { esc(it) }
+                        )
+                    }
+                }
+            }
+            ExportFormat.MARKDOWN -> entries.joinToString("\n\n---\n\n") {
+                formatEntry(it, ExportFormat.MARKDOWN)
+            }
+            ExportFormat.TEXT -> entries.joinToString("\n\n========================\n\n") {
+                formatEntry(it, ExportFormat.TEXT)
+            }
+        }
+    }
+}

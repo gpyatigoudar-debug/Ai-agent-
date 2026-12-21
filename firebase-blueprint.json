@@ -1,0 +1,74 @@
+{
+  "entities": {
+    "Folder": {
+      "title": "Folder",
+      "description": "Custom folder for organizing saved AI chats, images, voice clips, and Q&A records.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Folder display name (1..48 chars)." },
+        "colorHex": { "type": "string", "description": "Accent hex color e.g. #22D3EE." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "name", "colorHex", "createdAt", "updatedAt"]
+    },
+    "WorkspaceEntry": {
+      "title": "WorkspaceEntry",
+      "description": "Saved generation output (text, image metadata, voice synthesis, or customer Q&A).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "entryType": { "type": "string", "enum": ["TEXT", "IMAGE", "VOICE", "QUESTION"], "description": "Type of saved output." },
+        "title": { "type": "string", "description": "Entry title (1..120 chars)." },
+        "prompt": { "type": "string", "description": "Original prompt or customer question." },
+        "outputText": { "type": "string", "description": "Generated text, caption, script, or answer." },
+        "modelUsed": { "type": "string", "description": "Model identifier used for generation." },
+        "folderId": { "type": "string", "description": "Optional parent folder document ID." },
+        "tags": { "type": "array", "description": "Up to 10 short tag strings." },
+        "category": { "type": "string", "description": "Topic category for Q&A and live charts." },
+        "aspectRatio": { "type": "string", "description": "Image aspect ratio if IMAGE." },
+        "imageSize": { "type": "string", "description": "Image size (1K/2K/4K) if IMAGE." },
+        "latencyMs": { "type": "integer", "description": "Generation latency in milliseconds." },
+        "shareId": { "type": "string", "description": "Optional linked sharedOutputs document ID." },
+        "starred": { "type": "boolean", "description": "Whether entry is pinned/starred." },
+        "status": { "type": "string", "enum": ["OPEN", "ANSWERED", "ARCHIVED"], "description": "Status for Q&A tracking." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "entryType", "title", "prompt", "outputText", "modelUsed", "tags", "category", "latencyMs", "starred", "status", "createdAt", "updatedAt"]
+    },
+    "SharedOutput": {
+      "title": "SharedOutput",
+      "description": "Snapshot created when a user generates a secure share link for an output.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "entryType": { "type": "string", "enum": ["TEXT", "IMAGE", "VOICE", "QUESTION"], "description": "Shared output type." },
+        "title": { "type": "string", "description": "Snapshot title." },
+        "prompt": { "type": "string", "description": "Prompt text." },
+        "contentPreview": { "type": "string", "description": "Shared output text snapshot." },
+        "tags": { "type": "array", "description": "Up to 10 short tag strings." },
+        "revoked": { "type": "boolean", "description": "True when link is revoked by owner." },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "Link expiration timestamp." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerId", "entryType", "title", "prompt", "contentPreview", "tags", "revoked", "expiresAt", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/folders/{folderId}": {
+      "schema": "Folder",
+      "description": "Per-user custom folders."
+    },
+    "/users/{userId}/entries/{entryId}": {
+      "schema": "WorkspaceEntry",
+      "description": "Per-user saved AI generation history and customer questions."
+    },
+    "/sharedOutputs/{shareId}": {
+      "schema": "SharedOutput",
+      "description": "Owner-managed secure share link snapshots readable by direct shareId when active."
+    }
+  }
+}
