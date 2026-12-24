@@ -303,9 +303,33 @@
     }
   }
 
+  const STYLE_PRESETS = {
+    photorealistic: "photorealistic DSLR photograph, natural lighting, sharp focus, authentic textures, ultra-detailed",
+    cinematic: "cinematic film still, 35mm anamorphic lens, dramatic volumetric lighting, rich color grading, shallow depth of field",
+    "3d-render": "detailed 3D animated movie render, soft subsurface scattering, expressive studio lighting, crisp depth",
+    anime: "high-quality modern anime illustration, crisp clean linework, vibrant cel shading, expressive atmosphere",
+    "digital-art": "polished digital concept art, painterly brushwork, atmospheric perspective, intricate scene details"
+  };
+
+  async function enhanceVisualPrompt(rawPrompt, styleKey, useEnhance) {
+    const styleDesc = STYLE_PRESETS[styleKey] || STYLE_PRESETS.photorealistic;
+    if (useEnhance && navigator.onLine && state.apiKey.trim()) {
+      try {
+        const res = await callGeminiText(
+          `Rewrite this image request into ONE vivid, exact visual prompt (max 45 words) for an AI image generator. Keep EVERY subject, action, color, object, count, and setting the user asked for. Style: ${styleDesc}. Output ONLY the prompt text, no quotes or commentary.\n\nUser request: "${rawPrompt}"`
+        );
+        const cleaned = res.replace(/^["'`]+|["'`]+$/g, "").replace(/\s+/g, " ").trim();
+        if (cleaned.length >= 10) return { prompt: cleaned, enhanced: true };
+      } catch {
+        // Fall back smoothly to style preset suffix if key quota or network fails
+      }
+    }
+    return { prompt: `${rawPrompt}, ${styleDesc}`, enhanced: false };
+  }
+
   function buildPollinationsUrl(prompt, ratio) {
     const { w, h } = ratioToFreeDims(ratio);
-    const seed = Math.floor(Math.random() * 1_000_000);
+    const seed = Math.floor(Math.random() * 10_000_000);
     return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${w}&height=${h}&seed=${seed}&nologo=true`;
   }
 
@@ -331,7 +355,6 @@
       return { dataUrl, directUrl: url, savedOffline: true };
     } catch (err) {
       if (err?.message?.includes("rate limit") || err?.message?.includes("returned")) throw err;
-      // Fallback: let browser load image directly via <img> tag if CORS blocks fetch bytes
       await new Promise((resolve, reject) => {
         const probe = new Image();
         probe.onload = () => resolve();
@@ -342,7 +365,7 @@
     }
   }
 
-  let videoSourceDataUrl = null;
+  let videoSourceDataUrls = [];
 
   async function loadImageElement(src, allowAnonCors = false) {
     return new Promise((resolve, reject) => {
@@ -354,38 +377,303 @@
     });
   }
 
-  async function renderFreeMotionVideo(prompt, ratio, durationSec, motionMode, addCaption, stage, statusP, cancelCheck) {
+  function splitPromptBeats(rawPrompt, count) {
+    const parts = rawPrompt
+      .split(/\b(?:then|and then|after that|finally|next)\b|[.;]+/i)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 4);
+    const motions = ["zoom-in", "pan-right", "zoom-out", "drift"];
+    if (parts.length >= count) {
+      return parts.slice(0, count).map((p, i) => ({
+        caption: p.slice(0, 62),
+        imagePrompt: `${p}, consistent subject and style from: ${rawPrompt}`,
+        motion: motions[i % motions.length]
+      }));
+    }
+    const framings = [
+      { label: "Establishing wide shot", suffix: "wide establishing shot, rich environment, atmospheric lighting" },
+      { label: "Main action close-up", suffix: "dynamic medium close-up capturing the exact action, expressive focus" },
+      { label: "Dramatic angle reveal", suffix: "cinematic low-angle dramatic lighting, crisp depth of field" },
+      { label: "Final golden moment", suffix: "wide panoramic closing frame, warm rim light, memorable composition" }
+    ];
+    return Array.from({ length: count }, (_, i) => {
+      const base = parts[i % parts.length] || rawPrompt;
+      const fr = framings[i % framings.length];
+      return {
+        caption: base.slice(0, 62),
+        imagePrompt: `${base}, ${fr.suffix}`,
+        motion: motions[i % motions.length]
+      };
+    });
+  }
+
+  async function planVideoStoryboard(rawPrompt, sceneCount, styleKey) {
+    const styleDesc = STYLE_PRESETS[styleKey] || STYLE_PRESETS.cinematic;
+    if (sceneCount <= 1) {
+      const enh = await enhanceVisualPrompt(rawPrompt, styleKey, true);
+      return [{ caption: rawPrompt.slice(0, 62), imagePrompt: enh.prompt, motion: "zoom-in" }];
+    }
+    if (navigator.onLine && state.apiKey.trim()) {
+      try {
+        const raw = await callGeminiText(
+          `Plan a ${sceneCount}-scene sequential visual storyboard matching this exact user story:\n"${rawPrompt}"\n\nReturn ONLY a valid JSON array (no markdown fences) of exactly ${sceneCount} objects: [{"caption":"short subtitle max 8 words","imagePrompt":"vivid single-frame prompt (max 38 words) keeping consistent character/objects/colors and style: ${styleDesc}","motion":"zoom-in|pan-right|zoom-out|pan-left|drift"}].`
+        );
+        const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+        const s = cleaned.indexOf("[");
+        const e = cleaned.lastIndexOf("]");
+        if (s !== -1 && e > s) {
+          const parsed = JSON.parse(cleaned.slice(s, e + 1));
+          if (Array.isArray(parsed) && parsed.length >= 1) {
+            return parsed.slice(0, sceneCount).map((sc, i) => ({
+              caption: String(sc.caption || rawPrompt).slice(0, 68),
+              imagePrompt: String(sc.imagePrompt || `${rawPrompt}, ${styleDesc}`).trim(),
+              motion: ["zoom-in", "pan-right", "zoom-out", "pan-left", "drift"].includes(sc.motion)
+                ? sc.motion
+                : ["zoom-in", "pan-right", "zoom-out", "drift"][i % 4]
+            }));
+          }
+        }
+      } catch {
+        // Fallback to deterministic prompt-based storyboard below
+      }
+    }
+    return splitPromptBeats(rawPrompt, sceneCount).map((sc) => ({
+      ...sc,
+      imagePrompt: `${sc.imagePrompt}, ${styleDesc}`
+    }));
+  }
+
+  function renderStoryboardPlan(planBox, items) {
+    if (!planBox) return;
+    planBox.classList.remove("hidden");
+    planBox.textContent = "";
+    items.forEach((it, idx) => {
+      const row = document.createElement("div");
+      row.className = "queue-item";
+      const left = document.createElement("span");
+      left.textContent = `Scene ${idx + 1}: ${it.caption}`;
+      const right = document.createElement("strong");
+      right.style.color = it.statusColor || "var(--text-muted)";
+      right.textContent = it.status || "Pending";
+      row.append(left, right);
+      planBox.appendChild(row);
+    });
+  }
+
+  function wrapCanvasText(ctx, text, maxWidth) {
+    const words = String(text || "").split(/\s+/).filter(Boolean);
+    const lines = [];
+    let current = "";
+    for (const w of words) {
+      const test = current ? `${current} ${w}` : w;
+      if (ctx.measureText(test).width > maxWidth && current) {
+        lines.push(current);
+        current = w;
+        if (lines.length === 2) break;
+      } else {
+        current = test;
+      }
+    }
+    if (current && lines.length < 2) lines.push(current);
+    return lines;
+  }
+
+  function drawSceneFrame(ctx, img, dims, motionMode, localP, sceneIdx, isReframe) {
+    const ease = localP * localP * (3 - 2 * localP);
+    if (!img) {
+      const accent = getComputedStyle(document.documentElement).getPropertyValue("--primary").trim() || "#22D3EE";
+      const bg = ctx.createLinearGradient(0, 0, dims.w, dims.h);
+      bg.addColorStop(0, sceneIdx % 2 === 0 ? "#050B16" : "#0A1428");
+      bg.addColorStop(0.5, "#0B2440");
+      bg.addColorStop(1, "#09111F");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, dims.w, dims.h);
+      const orb = ctx.createRadialGradient(
+        dims.w * (0.25 + 0.5 * ease),
+        dims.h * (0.35 + 0.25 * Math.sin(localP * Math.PI)),
+        10,
+        dims.w * 0.5,
+        dims.h * 0.5,
+        dims.w * 0.65
+      );
+      orb.addColorStop(0, hexToRgba(accent, 0.38));
+      orb.addColorStop(1, "transparent");
+      ctx.fillStyle = orb;
+      ctx.fillRect(0, 0, dims.w, dims.h);
+      return;
+    }
+
+    const imgAspect = img.naturalWidth / img.naturalHeight;
+    const canAspect = dims.w / dims.h;
+    let baseW = dims.w;
+    let baseH = dims.h;
+    if (imgAspect > canAspect) {
+      baseH = dims.h;
+      baseW = baseH * imgAspect;
+    } else {
+      baseW = dims.w;
+      baseH = baseW / imgAspect;
+    }
+
+    const reframeBoost = isReframe ? 0.14 : 0;
+    const reframeShift = isReframe ? (sceneIdx % 2 === 1 ? -dims.w * 0.05 : dims.w * 0.05) : 0;
+    let scale = 1.06 + reframeBoost;
+    let tx = reframeShift;
+    let ty = 0;
+
+    if (motionMode === "zoom-in") {
+      scale = 1.02 + reframeBoost + ease * 0.18;
+    } else if (motionMode === "zoom-out") {
+      scale = 1.22 + reframeBoost - ease * 0.18;
+    } else if (motionMode === "pan-right") {
+      scale = 1.18 + reframeBoost;
+      tx = reframeShift - dims.w * 0.07 + ease * dims.w * 0.14;
+    } else if (motionMode === "pan-left") {
+      scale = 1.18 + reframeBoost;
+      tx = reframeShift + dims.w * 0.07 - ease * dims.w * 0.14;
+    } else {
+      scale = 1.08 + reframeBoost + Math.sin(localP * Math.PI) * 0.11;
+      tx = reframeShift + Math.sin(localP * Math.PI * 2) * dims.w * 0.035;
+      ty = Math.cos(localP * Math.PI * 2) * dims.h * 0.025;
+    }
+
+    const dw = baseW * scale;
+    const dh = baseH * scale;
+    ctx.drawImage(img, (dims.w - dw) / 2 + tx, (dims.h - dh) / 2 + ty, dw, dh);
+
+    if (isReframe) {
+      const tint = sceneIdx % 3 === 1 ? "rgba(18, 92, 165, 0.14)" : sceneIdx % 3 === 2 ? "rgba(217, 119, 6, 0.12)" : "rgba(124, 58, 237, 0.12)";
+      ctx.fillStyle = tint;
+      ctx.fillRect(0, 0, dims.w, dims.h);
+    }
+  }
+
+  async function renderFreeMotionVideo(prompt, ratio, durationSec, motionMode, addCaption, sceneCount, stage, statusP, cancelCheck) {
     if (typeof MediaRecorder === "undefined") {
       throw new Error("Your browser does not support video recording. Try Chrome or Edge.");
     }
     const dims = ratio === "9:16" ? { w: 540, h: 960 } : ratio === "1:1" ? { w: 720, h: 720 } : { w: 960, h: 540 };
-    let sceneImg = null;
-    let sceneSourceLabel = "gradient backdrop";
+    const styleKey = $("imagine-style")?.value || "cinematic";
+    const planBox = $("video-plan-box");
+    const effectiveScenes = videoSourceDataUrls.length > 0
+      ? Math.min(6, Math.max(1, videoSourceDataUrls.length))
+      : Math.max(1, Math.min(4, sceneCount || 3));
 
-    if (videoSourceDataUrl) {
-      statusP.textContent = "Loading your selected photo…";
-      sceneImg = await loadImageElement(videoSourceDataUrl, false);
-      sceneSourceLabel = "your photo";
-    } else if (navigator.onLine) {
-      statusP.textContent = "Generating free AI scene image via Pollinations…";
-      try {
-        const gen = await callFreePollinationsImage(prompt, ratio);
-        sceneImg = await loadImageElement(gen.dataUrl, true);
-        sceneSourceLabel = "free AI scene";
-      } catch (e) {
-        statusP.textContent = `Pollinations busy (${e.message}) — rendering cinematic animated card instead…`;
-        await new Promise((r) => setTimeout(r, 900));
-      }
+    const autoMotions = ["zoom-in", "pan-right", "zoom-out", "drift", "pan-left"];
+    let storyboard = [];
+
+    if (videoSourceDataUrls.length > 0) {
+      statusP.textContent = `Preparing ${videoSourceDataUrls.length} selected photo(s) into a storyboard video…`;
+      storyboard = videoSourceDataUrls.map((ph, i) => ({
+        caption: effectiveScenes === 1 ? prompt.slice(0, 64) : `${ph.name.replace(/\.[^.]+$/, "")} — ${prompt.slice(0, 36)}`,
+        imagePrompt: prompt,
+        motion: motionMode === "auto" ? autoMotions[i % autoMotions.length] : motionMode,
+        status: "Photo Ready",
+        statusColor: "#34D399",
+        photoUrl: ph.dataUrl
+      }));
+      renderStoryboardPlan(planBox, storyboard);
+    } else {
+      statusP.textContent = `Planning ${effectiveScenes}-scene storyboard matching your exact story…`;
+      const planned = await planVideoStoryboard(prompt, effectiveScenes, styleKey);
+      storyboard = planned.map((sc, i) => ({
+        ...sc,
+        motion: motionMode === "auto" ? sc.motion || autoMotions[i % autoMotions.length] : motionMode,
+        status: "Pending",
+        statusColor: "var(--text-muted)",
+        photoUrl: null
+      }));
+      renderStoryboardPlan(planBox, storyboard);
     }
 
     if (cancelCheck()) return null;
+
+    // Load / generate keyframes for every scene cleanly
+    const sceneAssets = [];
+    let generatedCount = 0;
+    let photoCount = 0;
+    let rateLimitHit = false;
+    let firstLoadedImg = null;
+
+    for (let i = 0; i < storyboard.length; i++) {
+      if (cancelCheck()) return null;
+      const sc = storyboard[i];
+      if (sc.photoUrl) {
+        try {
+          const img = await loadImageElement(sc.photoUrl, false);
+          if (!firstLoadedImg) firstLoadedImg = img;
+          sceneAssets.push({ img, isReframe: false });
+          photoCount++;
+          sc.status = "Photo Ready";
+          sc.statusColor = "#34D399";
+        } catch {
+          sceneAssets.push({ img: firstLoadedImg, isReframe: Boolean(firstLoadedImg) });
+          sc.status = "Fallback";
+          sc.statusColor = "#FBBF24";
+        }
+        renderStoryboardPlan(planBox, storyboard);
+        continue;
+      }
+
+      if (!navigator.onLine) {
+        sc.status = "Offline Card";
+        sc.statusColor = "#FBBF24";
+        sceneAssets.push({ img: null, isReframe: false });
+        renderStoryboardPlan(planBox, storyboard);
+        continue;
+      }
+
+      if (rateLimitHit && firstLoadedImg) {
+        sc.status = "Reframed Beat";
+        sc.statusColor = "var(--primary)";
+        sceneAssets.push({ img: firstLoadedImg, isReframe: true });
+        renderStoryboardPlan(planBox, storyboard);
+        continue;
+      }
+
+      sc.status = "Generating…";
+      sc.statusColor = "var(--primary)";
+      renderStoryboardPlan(planBox, storyboard);
+      statusP.textContent = `Generating Scene ${i + 1}/${storyboard.length} via free AI (Pollinations)…`;
+
+      try {
+        const gen = await callFreePollinationsImage(sc.imagePrompt, ratio);
+        const img = await loadImageElement(gen.dataUrl, true);
+        if (!firstLoadedImg) firstLoadedImg = img;
+        sceneAssets.push({ img, isReframe: false });
+        generatedCount++;
+        sc.status = "AI Ready";
+        sc.statusColor = "#34D399";
+      } catch (err) {
+        rateLimitHit = true;
+        if (firstLoadedImg) {
+          sceneAssets.push({ img: firstLoadedImg, isReframe: true });
+          sc.status = "Reframed (45s limit)";
+          sc.statusColor = "#FBBF24";
+        } else {
+          sceneAssets.push({ img: null, isReframe: false });
+          sc.status = "Animated Card";
+          sc.statusColor = "#FBBF24";
+          statusP.textContent = `Pollinations busy (${err.message}) — rendering cinematic animated storyboard…`;
+          await new Promise((r) => setTimeout(r, 700));
+        }
+      }
+      renderStoryboardPlan(planBox, storyboard);
+    }
+
+    if (cancelCheck()) return null;
+
+    const sceneSourceLabel = photoCount > 0
+      ? `${photoCount} own photo${photoCount > 1 ? "s" : ""}`
+      : generatedCount > 0
+        ? `${generatedCount} free AI scene${generatedCount > 1 ? "s" : ""}${rateLimitHit ? " + reframed beats" : ""}`
+        : "animated gradient backdrop";
 
     const canvas = document.createElement("canvas");
     canvas.width = dims.w;
     canvas.height = dims.h;
     const ctx = canvas.getContext("2d");
 
-    // Pick best browser-supported MIME type
     const candidates = [
       "video/mp4;codecs=avc1",
       "video/mp4",
@@ -412,80 +700,39 @@
       alpha: 0.14 + (i % 4) * 0.08
     }));
 
-    const accent = getComputedStyle(document.documentElement).getPropertyValue("--primary").trim() || "#22D3EE";
-
     const donePromise = new Promise((resolve) => {
       recorder.onstop = () => {
         const blob = new Blob(chunks, { type: mimeType.split(";")[0] });
-        resolve({ blob, ext, sceneSourceLabel });
+        resolve({ blob, ext, sceneSourceLabel, sceneCount: storyboard.length });
       };
     });
 
     recorder.start();
-    const totalMs = Math.max(3, Math.min(15, durationSec)) * 1000;
+    const totalMs = Math.max(4, Math.min(20, durationSec)) * 1000;
+    const sceneMs = totalMs / storyboard.length;
+    const crossfadeMs = Math.min(800, sceneMs * 0.28);
     const t0 = performance.now();
 
     while (!cancelCheck()) {
       const elapsed = performance.now() - t0;
       const p = Math.min(1, elapsed / totalMs);
-      const ease = p * p * (3 - 2 * p);
-      statusP.textContent = `Rendering free video (${Math.round(p * 100)}%) from ${sceneSourceLabel}…`;
+      const sceneIdx = Math.min(storyboard.length - 1, Math.floor(elapsed / sceneMs));
+      const localElapsed = elapsed - sceneIdx * sceneMs;
+      const localP = Math.max(0, Math.min(1, localElapsed / sceneMs));
+      statusP.textContent = `Rendering Scene ${sceneIdx + 1}/${storyboard.length} (${Math.round(p * 100)}%) from ${sceneSourceLabel}…`;
 
       ctx.clearRect(0, 0, dims.w, dims.h);
-      if (sceneImg) {
-        const imgAspect = sceneImg.naturalWidth / sceneImg.naturalHeight;
-        const canAspect = dims.w / dims.h;
-        let baseW = dims.w;
-        let baseH = dims.h;
-        if (imgAspect > canAspect) {
-          baseH = dims.h;
-          baseW = baseH * imgAspect;
-        } else {
-          baseW = dims.w;
-          baseH = baseW / imgAspect;
-        }
+      const curAsset = sceneAssets[sceneIdx];
+      drawSceneFrame(ctx, curAsset.img, dims, storyboard[sceneIdx].motion, localP, sceneIdx, curAsset.isReframe);
 
-        let scale = 1.06;
-        let tx = 0;
-        let ty = 0;
-        if (motionMode === "zoom-in") {
-          scale = 1.02 + ease * 0.18;
-        } else if (motionMode === "zoom-out") {
-          scale = 1.20 - ease * 0.18;
-        } else if (motionMode === "pan-right") {
-          scale = 1.18;
-          tx = -dims.w * 0.07 + ease * dims.w * 0.14;
-        } else if (motionMode === "pan-left") {
-          scale = 1.18;
-          tx = dims.w * 0.07 - ease * dims.w * 0.14;
-        } else {
-          scale = 1.08 + Math.sin(p * Math.PI) * 0.10;
-          tx = Math.sin(p * Math.PI * 2) * dims.w * 0.03;
-          ty = Math.cos(p * Math.PI * 2) * dims.h * 0.02;
-        }
-
-        const dw = baseW * scale;
-        const dh = baseH * scale;
-        ctx.drawImage(sceneImg, (dims.w - dw) / 2 + tx, (dims.h - dh) / 2 + ty, dw, dh);
-      } else {
-        const bg = ctx.createLinearGradient(0, 0, dims.w, dims.h);
-        bg.addColorStop(0, "#050B16");
-        bg.addColorStop(0.5, "#0B2440");
-        bg.addColorStop(1, "#09111F");
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, dims.w, dims.h);
-        const orb = ctx.createRadialGradient(
-          dims.w * (0.3 + 0.4 * ease),
-          dims.h * (0.35 + 0.25 * Math.sin(p * Math.PI)),
-          10,
-          dims.w * 0.5,
-          dims.h * 0.5,
-          dims.w * 0.65
-        );
-        orb.addColorStop(0, hexToRgba(accent, 0.35));
-        orb.addColorStop(1, "transparent");
-        ctx.fillStyle = orb;
-        ctx.fillRect(0, 0, dims.w, dims.h);
+      // Smooth 0.8s crossfade dissolve into next scene
+      if (sceneIdx < storyboard.length - 1 && localElapsed > sceneMs - crossfadeMs) {
+        const fadeAlpha = Math.max(0, Math.min(1, (localElapsed - (sceneMs - crossfadeMs)) / crossfadeMs));
+        const nextAsset = sceneAssets[sceneIdx + 1];
+        ctx.save();
+        ctx.globalAlpha = fadeAlpha;
+        drawSceneFrame(ctx, nextAsset.img, dims, storyboard[sceneIdx + 1].motion, 0.02, sceneIdx + 1, nextAsset.isReframe);
+        ctx.restore();
       }
 
       // Soft ambient floating bokeh particles
@@ -499,35 +746,51 @@
       });
 
       // Subtle vignette
-      const vig = ctx.createRadialGradient(dims.w / 2, dims.h / 2, dims.w * 0.28, dims.w / 2, dims.h / 2, dims.w * 0.72);
+      const vig = ctx.createRadialGradient(dims.w / 2, dims.h / 2, dims.w * 0.28, dims.w / 2, dims.h / 2, dims.w * 0.74);
       vig.addColorStop(0, "transparent");
-      vig.addColorStop(1, "rgba(0,0,0,0.45)");
+      vig.addColorStop(1, "rgba(0,0,0,0.46)");
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, dims.w, dims.h);
 
-      // Subtle cinematic caption overlay
-      if (addCaption && prompt) {
-        const alpha = p < 0.14 ? p / 0.14 : p > 0.86 ? (1 - p) / 0.14 : 1;
+      // Timed scene subtitle caption + scene counter badge
+      if (addCaption && storyboard[sceneIdx].caption) {
+        const capAlpha = localP < 0.14 ? localP / 0.14 : localP > 0.86 ? (1 - localP) / 0.14 : 1;
         ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-        const grad = ctx.createLinearGradient(0, dims.h * 0.74, 0, dims.h);
+        ctx.globalAlpha = Math.max(0, Math.min(1, capAlpha));
+        const grad = ctx.createLinearGradient(0, dims.h * 0.70, 0, dims.h);
         grad.addColorStop(0, "transparent");
-        grad.addColorStop(1, "rgba(3,7,14,0.82)");
+        grad.addColorStop(1, "rgba(3,7,14,0.88)");
         ctx.fillStyle = grad;
-        ctx.fillRect(0, dims.h * 0.74, dims.w, dims.h * 0.26);
-        ctx.fillStyle = "#F8FAFC";
-        ctx.font = `600 ${Math.round(dims.w * 0.032)}px system-ui, sans-serif`;
+        ctx.fillRect(0, dims.h * 0.70, dims.w, dims.h * 0.30);
+
+        const fontSize = Math.round(dims.w * 0.031);
+        ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
         ctx.textAlign = "center";
-        ctx.fillText(prompt.slice(0, 52), dims.w / 2, dims.h - Math.round(dims.h * 0.07));
+        const lines = wrapCanvasText(ctx, storyboard[sceneIdx].caption, dims.w * 0.86);
+        ctx.fillStyle = "#F8FAFC";
+        const baseY = dims.h - Math.round(dims.h * 0.065) - (lines.length - 1) * (fontSize * 1.28);
+        lines.forEach((ln, li) => {
+          ctx.fillText(ln, dims.w / 2, baseY + li * (fontSize * 1.28));
+        });
         ctx.restore();
       }
 
-      // Fade in/out edges
-      if (p < 0.06) {
-        ctx.fillStyle = `rgba(0,0,0,${(1 - p / 0.06).toFixed(2)})`;
+      if (storyboard.length > 1) {
+        ctx.save();
+        ctx.fillStyle = "rgba(4,10,22,0.58)";
+        ctx.fillRect(16, 16, 92, 26);
+        ctx.fillStyle = "#E2E8F0";
+        ctx.font = "600 12px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`Scene ${sceneIdx + 1}/${storyboard.length}`, 62, 33);
+        ctx.restore();
+      }
+
+      if (p < 0.05) {
+        ctx.fillStyle = `rgba(0,0,0,${(1 - p / 0.05).toFixed(2)})`;
         ctx.fillRect(0, 0, dims.w, dims.h);
-      } else if (p > 0.94) {
-        ctx.fillStyle = `rgba(0,0,0,${((p - 0.94) / 0.06).toFixed(2)})`;
+      } else if (p > 0.95) {
+        ctx.fillStyle = `rgba(0,0,0,${((p - 0.95) / 0.05).toFixed(2)})`;
         ctx.fillRect(0, 0, dims.w, dims.h);
       }
 
@@ -548,8 +811,9 @@
 
     const provider = $("video-provider")?.value || "free";
     const ratio = $("video-ratio").value;
-    const durationSec = parseInt($("video-duration")?.value || "8", 10);
-    const motionMode = $("video-motion")?.value || "zoom-in";
+    const durationSec = parseInt($("video-duration")?.value || "10", 10);
+    const sceneCount = parseInt($("video-scenes")?.value || "3", 10);
+    const motionMode = $("video-motion")?.value || "auto";
     const addCaption = $("video-caption-check") ? $("video-caption-check").checked : true;
     const resolution = $("video-resolution")?.value || "720p";
 
@@ -567,9 +831,9 @@
     const start = performance.now();
     try {
       if (provider === "free") {
-        btn.textContent = "Rendering Free Video…";
+        btn.textContent = "Building Storyboard…";
         const result = await renderFreeMotionVideo(
-          prompt, ratio, durationSec, motionMode, addCaption, stage, statusP, () => videoCancelled
+          prompt, ratio, durationSec, motionMode, addCaption, sceneCount, stage, statusP, () => videoCancelled
         );
         if (!result) {
           statusP.textContent = "Video creation cancelled.";
@@ -585,7 +849,7 @@
         vid.playsInline = true;
         const capEl = document.createElement("p");
         capEl.className = "helper-text";
-        capEl.textContent = `${prompt} (${durationSec}s · ${motionMode} · ${result.ext.toUpperCase()} from ${result.sceneSourceLabel})`;
+        capEl.textContent = `${prompt} (${durationSec}s · ${result.sceneCount} scene${result.sceneCount > 1 ? "s" : ""} · ${motionMode} · ${result.ext.toUpperCase()} from ${result.sceneSourceLabel})`;
         const dlBtn = document.createElement("button");
         dlBtn.type = "button";
         dlBtn.className = "btn btn-primary btn-sm";
@@ -606,10 +870,10 @@
           type: "VIDEO",
           title: prompt.slice(0, 56),
           prompt,
-          output: `Created free ${durationSec}s ${ratio} ${result.ext.toUpperCase()} motion video (${motionMode}).`,
-          model: "free-motion-canvas",
+          output: `Created free ${durationSec}s ${result.sceneCount}-scene ${ratio} ${result.ext.toUpperCase()} storyboard video (${motionMode}).`,
+          model: "free-storyboard-canvas",
           folderId: state.folders[0]?.id || null,
-          tags: [ratio, `${durationSec}s`, "free-video"],
+          tags: [ratio, `${durationSec}s`, `${result.sceneCount}-scenes`, "free-video"],
           category: "Videos",
           latencyMs: Math.round(performance.now() - start),
           imageData: null,
@@ -618,7 +882,7 @@
         persist();
         renderInsights();
         renderMiniCompanion();
-        showToast("Free video ready! Click Download to save to your device.");
+        showToast("Multi-scene free video ready! Click Download to save.");
         return;
       }
 
@@ -731,7 +995,7 @@
       showToast(err.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = ($("video-provider")?.value || "free") === "free" ? "Create Free Video" : "Create Video (Paid API)";
+      btn.textContent = ($("video-provider")?.value || "free") === "free" ? "Create Free Multi-Scene Video" : "Create Video (Paid API)";
       cancelBtn.classList.add("hidden");
     }
   }
@@ -1047,52 +1311,80 @@
     const capEl = document.createElement("p");
     capEl.className = "helper-text";
     capEl.textContent = item.prompt;
-    const btn = document.createElement("button");
-    btn.className = "btn btn-primary btn-sm";
-    btn.type = "button";
-    btn.textContent = "Download PNG";
-    btn.onclick = () => downloadDataUrl(item.imageData, `${slug(item.title)}.png`);
-    stage.append(img, capEl, btn);
+    const row = document.createElement("div");
+    row.className = "button-row";
+    const dlBtn = document.createElement("button");
+    dlBtn.className = "btn btn-primary btn-sm";
+    dlBtn.type = "button";
+    dlBtn.textContent = "Download PNG";
+    dlBtn.onclick = () => downloadDataUrl(item.imageData, `${slug(item.title)}.png`);
+    const regenBtn = document.createElement("button");
+    regenBtn.className = "btn btn-outline btn-sm";
+    regenBtn.type = "button";
+    regenBtn.textContent = "Regenerate Variation";
+    regenBtn.onclick = () => {
+      if ($("imagine-prompt") && item.originalPrompt) $("imagine-prompt").value = item.originalPrompt;
+      handleGenerateImage(item.originalPrompt || item.title);
+    };
+    row.append(dlBtn, regenBtn);
+    stage.append(img, capEl);
+    if (item.enhancedPrompt && item.enhancedPrompt !== item.prompt) {
+      const enhEl = document.createElement("p");
+      enhEl.className = "helper-text";
+      enhEl.textContent = `Prompt sent: ${item.enhancedPrompt}`;
+      stage.appendChild(enhEl);
+    }
+    stage.appendChild(row);
   }
 
-  async function handleGenerateImage() {
-    const prompt = $("imagine-prompt").value.trim();
-    if (!prompt) { showToast("Describe your visual first."); return; }
+  async function handleGenerateImage(promptOverride = null) {
+    const rawPrompt = (typeof promptOverride === "string" ? promptOverride : $("imagine-prompt").value).trim();
+    if (!rawPrompt) { showToast("Describe your visual first."); return; }
     const provider = $("imagine-provider")?.value || "free";
+    const styleKey = $("imagine-style")?.value || "photorealistic";
+    const useEnhance = $("imagine-enhance-check") ? $("imagine-enhance-check").checked : true;
     const ratio = $("imagine-ratio").value;
     const size = $("imagine-size").value;
     const btn = $("imagine-generate-btn");
     const stage = $("imagine-output");
     btn.disabled = true;
-    btn.textContent = "Generating…";
+    btn.textContent = useEnhance ? "Enhancing Prompt…" : "Generating…";
     stage.textContent = "";
     const msg = document.createElement("p");
     msg.className = "muted-center";
-    msg.textContent = provider === "free"
-      ? `Creating free ${ratio} AI image via Pollinations (no API key)…`
-      : `Rendering ${ratio} ${size} image with ${state.imageModel}…`;
+    msg.textContent = useEnhance
+      ? `Refining "${rawPrompt.slice(0, 48)}" in ${styleKey} style so it matches your description closely…`
+      : `Rendering ${ratio} ${styleKey} image…`;
     stage.appendChild(msg);
     const start = performance.now();
     try {
+      const { prompt: finalPrompt, enhanced } = await enhanceVisualPrompt(rawPrompt, styleKey, useEnhance);
+      btn.textContent = "Generating…";
+      msg.textContent = provider === "free"
+        ? `Creating free ${ratio} ${styleKey} image via Pollinations…${enhanced ? "\nPrompt enhanced for accuracy." : ""}`
+        : `Rendering ${ratio} ${size} image with ${state.imageModel}…`;
+
       let dataUrl = "";
       let modelUsed = "";
       if (provider === "free") {
-        const res = await callFreePollinationsImage(prompt, ratio);
+        const res = await callFreePollinationsImage(finalPrompt, ratio);
         dataUrl = res.dataUrl;
         modelUsed = "pollinations-free";
       } else {
-        dataUrl = await callGeminiImage(prompt, ratio, size);
+        dataUrl = await callGeminiImage(finalPrompt, ratio, size);
         modelUsed = state.imageModel;
       }
       const entry = {
         id: uid("img"),
         type: "IMAGE",
-        title: prompt.slice(0, 56),
-        prompt,
-        output: `Generated ${ratio} image (${provider === "free" ? "Free AI" : modelUsed}).`,
+        title: rawPrompt.slice(0, 56),
+        prompt: rawPrompt,
+        originalPrompt: rawPrompt,
+        enhancedPrompt: finalPrompt,
+        output: `Generated ${ratio} ${styleKey} image (${provider === "free" ? "Free AI" : modelUsed}${enhanced ? ", Smart Enhanced" : ""}).`,
         model: modelUsed,
         folderId: state.folders[0]?.id || null,
-        tags: [ratio, provider === "free" ? "free" : "gemini", "image"],
+        tags: [ratio, styleKey, provider === "free" ? "free" : "gemini", "image"],
         category: "Visuals",
         latencyMs: Math.round(performance.now() - start),
         imageData: dataUrl,
@@ -1104,7 +1396,7 @@
       renderGallery();
       renderInsights();
       renderMiniCompanion();
-      showToast("Image ready & pinned to Live Chart!");
+      showToast(enhanced ? "Smart-enhanced image ready!" : "Image ready & pinned to Live Chart!");
     } catch (err) {
       stage.textContent = "";
       const eEl = document.createElement("p");
@@ -1446,6 +1738,7 @@
   function speakText(text, onEnd) {
     if (!("speechSynthesis" in window)) {
       showToast("Speech synthesis is not supported in this browser.");
+      if (onEnd) onEnd();
       return;
     }
     window.speechSynthesis.cancel();
@@ -1468,9 +1761,10 @@
       speechWordPulse = 0;
       if (onEnd) onEnd();
     };
-    u.onerror = () => {
+    u.onerror = (ev) => {
       isSpeaking = false;
       speechWordPulse = 0;
+      if (onEnd && ev?.error !== "canceled" && ev?.error !== "interrupted") onEnd();
     };
     window.speechSynthesis.speak(u);
   }
@@ -2356,30 +2650,49 @@
     if (vidProv) {
       vidProv.onchange = () => {
         const isFree = vidProv.value === "free";
+        $("video-scenes-group")?.classList.toggle("hidden", !isFree);
         $("video-motion-group")?.classList.toggle("hidden", !isFree);
         $("video-free-extras")?.classList.toggle("hidden", !isFree);
         $("video-res-group")?.classList.toggle("hidden", isFree);
-        if ($("video-generate-btn")) $("video-generate-btn").textContent = isFree ? "Create Free Video" : "Create Video (Paid API)";
+        if ($("video-generate-btn")) $("video-generate-btn").textContent = isFree ? "Create Free Multi-Scene Video" : "Create Video (Paid API)";
         if ($("video-helper-text")) {
           $("video-helper-text").textContent = isFree
-            ? "Unlimited & 100% free in your browser — turns a free AI scene (or your own photo) into a smooth animated video with camera motion and glowing bokeh particles."
+            ? "Unlimited & 100% free in your browser — plans a multi-scene storyboard, generates matching free AI keyframes (or uses your 1–6 photos), adds crossfades, camera variety, bokeh particles & captions."
             : "Uses your billed Gemini API key. Google shut down veo-3.1-generate-preview on Oct 22, 2026 — paid cloud video now requires billing enabled.";
         }
       };
     }
     const vidSrcInput = $("video-source-input");
     if (vidSrcInput) {
-      vidSrcInput.onchange = (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const fr = new FileReader();
-        fr.onload = () => {
-          videoSourceDataUrl = String(fr.result);
-          if ($("video-source-label")) $("video-source-label").textContent = `Using photo: ${file.name}`;
-        };
-        fr.readAsDataURL(file);
+      vidSrcInput.onchange = async (e) => {
+        const files = Array.from(e.target.files || []).slice(0, 6);
+        if (!files.length) return;
+        const loaded = [];
+        for (const f of files) {
+          const dataUrl = await new Promise((resolve) => {
+            const fr = new FileReader();
+            fr.onload = () => resolve(String(fr.result));
+            fr.onerror = () => resolve(null);
+            fr.readAsDataURL(f);
+          });
+          if (dataUrl) loaded.push({ name: f.name, dataUrl });
+        }
+        videoSourceDataUrls = loaded;
+        if ($("video-source-label")) {
+          $("video-source-label").textContent = loaded.length === 1
+            ? `Using 1 photo: ${loaded[0].name}`
+            : `Using ${loaded.length} photos for storyboard video`;
+        }
+        $("video-clear-photos-btn")?.classList.toggle("hidden", loaded.length === 0);
       };
     }
+    bindClick("video-clear-photos-btn", () => {
+      videoSourceDataUrls = [];
+      if ($("video-source-input")) $("video-source-input").value = "";
+      if ($("video-source-label")) $("video-source-label").textContent = "Auto-plans scenes & generates matching free AI keyframes";
+      $("video-clear-photos-btn")?.classList.add("hidden");
+      $("video-plan-box")?.classList.add("hidden");
+    });
     bindClick("video-generate-btn", handleGenerateVideo);
     bindClick("video-cancel-btn", () => { videoCancelled = true; });
 

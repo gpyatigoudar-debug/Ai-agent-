@@ -36,17 +36,80 @@
     return text;
   }
 
-  // ---------- 1. LIVE CAMERA AI CONVERSATION ----------
+  async function callGeminiConversation(promptText, historyTurns = [], imageDataUrl = null, systemInstruction = "", modelOverride = "") {
+    const apiKey = bridge().getApiKey?.() || "";
+    if (!apiKey) throw new Error("Enter your Gemini API key in Themes & Settings (top right palette icon).");
+    if (!navigator.onLine) throw new Error("Offline — reconnect to use Gemini Live Call.");
+    const model = (modelOverride || bridge().getTextModel?.() || "gemini-3.5-flash-lite").trim().replace(/^models\//, "");
+    const contents = historyTurns.slice(-8).map((t) => ({
+      role: t.role === "user" ? "user" : "model",
+      parts: [{ text: t.text }]
+    }));
+    const latestParts = [{ text: promptText }];
+    if (imageDataUrl && imageDataUrl.includes(",")) {
+      const [meta, b64] = imageDataUrl.split(",", 2);
+      const mimeMatch = meta.match(/data:([^;]+);/);
+      latestParts.push({ inline_data: { mime_type: mimeMatch ? mimeMatch[1] : "image/jpeg", data: b64 } });
+    }
+    contents.push({ role: "user", parts: latestParts });
+    const body = { contents };
+    if (systemInstruction) {
+      body.system_instruction = { parts: [{ text: systemInstruction }] };
+    }
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error?.message || `Gemini API error (${res.status})`);
+    const text = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+    if (!text) throw new Error("Empty response from Gemini API.");
+    return text;
+  }
+
+  // ---------- 1. DIRECT HANDS-FREE LIVE CALL (VOICE-TO-VOICE & CAMERA-TO-VOICE) ----------
   let camStream = null;
   let camFacing = "environment";
-  let camAutoTimer = null;
   let camBusy = false;
   let camRecog = null;
+  let callMode = null; // null | "voice" | "camera"
+  let callState = "idle"; // "idle" | "listening" | "thinking" | "speaking"
+  let callHistory = [];
+  let callGen = 0;
+  let callRetryTimer = null;
+  let callStartedCamera = false;
+
+  function setCallUi(nextState, hintText = "") {
+    callState = nextState;
+    const pill = $("livecall-state-pill");
+    if (pill) {
+      const labels = {
+        idle: "READY",
+        listening: callMode === "camera" ? "CAM LISTENING…" : "LISTENING…",
+        thinking: "THINKING…",
+        speaking: "SPEAKING…"
+      };
+      pill.textContent = labels[nextState] || "READY";
+    }
+    const active = callMode !== null;
+    $("livecall-end-btn")?.classList.toggle("hidden", !active);
+    $("livecall-interrupt-btn")?.classList.toggle("hidden", !(active && (nextState === "speaking" || nextState === "thinking")));
+    if ($("livecall-voice-btn")) {
+      $("livecall-voice-btn").disabled = active;
+      $("livecall-voice-btn").textContent = callMode === "voice" ? "📞 Voice Call Active" : "📞 Start Voice-to-Voice Call";
+    }
+    if ($("livecall-cam-btn")) {
+      $("livecall-cam-btn").disabled = active;
+      $("livecall-cam-btn").textContent = callMode === "camera" ? "🎥 Camera Call Active" : "🎥 Start Camera-to-Voice Call";
+    }
+    if (hintText && $("livecall-hint")) $("livecall-hint").textContent = hintText;
+  }
 
   async function startCamera() {
     if (!navigator.mediaDevices?.getUserMedia) {
-      toast("Camera API unavailable in this browser.");
-      return;
+      toast("Camera API unavailable in this browser. Use http://localhost:8090.");
+      return false;
     }
     stopCamera(true);
     try {
@@ -59,15 +122,14 @@
       $("livecam-placeholder")?.classList.add("hidden");
       $("livecam-stop-btn")?.classList.remove("hidden");
       if ($("livecam-start-btn")) $("livecam-start-btn").textContent = "Camera Live";
-      syncAutoTalkLoop();
-      toast("Live camera ready — speak or type a question!");
+      return true;
     } catch (err) {
       toast(`Camera access error: ${err.message}`);
+      return false;
     }
   }
 
   function stopCamera(silent = false) {
-    if (camAutoTimer) { clearInterval(camAutoTimer); camAutoTimer = null; }
     if (camStream) {
       camStream.getTracks().forEach((t) => t.stop());
       camStream = null;
@@ -76,7 +138,7 @@
     if (vid) vid.srcObject = null;
     $("livecam-placeholder")?.classList.remove("hidden");
     $("livecam-stop-btn")?.classList.add("hidden");
-    if ($("livecam-start-btn")) $("livecam-start-btn").textContent = "Start Camera";
+    if ($("livecam-start-btn")) $("livecam-start-btn").textContent = "Camera Only";
     if (!silent) toast("Camera stopped.");
   }
 
@@ -101,7 +163,7 @@
     row.style.flexDirection = "column";
     row.style.alignItems = "flex-start";
     const s = document.createElement("strong");
-    s.style.color = "var(--primary)";
+    s.style.color = speaker === "You" ? "var(--text-muted)" : "var(--primary)";
     s.style.fontSize = "11px";
     s.textContent = speaker;
     const p = document.createElement("div");
@@ -112,67 +174,226 @@
     box.prepend(row);
   }
 
-  async function askLiveCamera(questionText = "", isAuto = false) {
+  function stopRecognitionOnly() {
+    if (callRetryTimer) { clearTimeout(callRetryTimer); callRetryTimer = null; }
+    if (camRecog) {
+      const r = camRecog;
+      camRecog = null;
+      r.onresult = null;
+      r.onerror = null;
+      r.onend = null;
+      try { r.stop(); } catch {}
+    }
+  }
+
+  async function askLiveCamera(questionText = "", fromVoiceCall = false, expectedGen = null) {
     if (camBusy) return;
-    const frame = captureCameraFrame();
-    if (!frame) {
-      if (!isAuto) toast("Start the camera first.");
+    const activeGen = expectedGen === null ? callGen : expectedGen;
+    const attachFrame = callMode === "camera" || Boolean(camStream);
+    const frame = attachFrame ? captureCameraFrame() : null;
+
+    if (!fromVoiceCall && !questionText && !frame) {
+      toast("Type a question or start a Voice / Camera call.");
       return;
     }
+
     const q = (questionText || $("livecam-input")?.value || "").trim() ||
-      "Look at this live camera view and describe clearly what you see in 1-2 short natural sentences.";
-    if (!isAuto && $("livecam-input")) $("livecam-input").value = "";
+      (frame
+        ? "Look at this live camera view and describe clearly what you see in 1-2 short natural sentences."
+        : "");
+    if (!q) return;
+    if (!fromVoiceCall && $("livecam-input")) $("livecam-input").value = "";
 
     camBusy = true;
     const capEl = $("livecam-caption");
     if (capEl) {
       capEl.classList.remove("hidden");
-      capEl.textContent = "Watching camera & thinking…";
+      capEl.textContent = frame ? "Watching camera & thinking…" : "Thinking…";
     }
-    if (!isAuto) appendCamLog("You", q);
+    if (fromVoiceCall && callMode) {
+      setCallUi("thinking", frame ? "Analyzing what the camera sees + your voice…" : "Thinking of a natural reply…");
+    }
+    appendCamLog("You", frame ? `[Camera] ${q}` : q);
 
     try {
-      const reply = await callGeminiMultimodal(
-        q,
-        frame,
-        "You are a friendly live visual AI assistant watching the user's camera. Keep replies natural, clear, and concise (1-3 sentences)."
-      );
+      const sysPrompt = frame
+        ? "You are Aether, talking live in a real-time Camera-to-Voice phone call. You can see the user's live camera frame on every turn. Answer naturally, warmly, and concisely in 1-3 short spoken sentences (no markdown bullets)."
+        : "You are Aether, talking live in a real-time Voice-to-Voice phone call. Answer naturally, warmly, and concisely in 1-3 short spoken sentences (no markdown bullets).";
+
+      const reply = await callGeminiConversation(q, callHistory, frame, sysPrompt);
+      if (fromVoiceCall && (!callMode || activeGen !== callGen)) return;
+
+      callHistory.push({ role: "user", text: q }, { role: "model", text: reply });
+      if (callHistory.length > 16) callHistory = callHistory.slice(-16);
+
       if (capEl) capEl.textContent = reply;
-      appendCamLog("Aether Vision", reply);
-      if ($("livecam-speak-check")?.checked) {
-        bridge().speak?.(reply);
+      appendCamLog(frame ? "Aether Vision" : "Aether Voice", reply);
+
+      const shouldSpeak = fromVoiceCall || Boolean($("livecam-speak-check")?.checked);
+      if (shouldSpeak) {
+        if (fromVoiceCall && callMode) {
+          setCallUi("speaking", "Speaking aloud… tap Interrupt to speak anytime.");
+        }
+        bridge().speak?.(reply, () => {
+          if (fromVoiceCall && callMode && activeGen === callGen) {
+            startCallListen(activeGen);
+          }
+        });
+      } else if (fromVoiceCall && callMode && activeGen === callGen) {
+        startCallListen(activeGen);
       }
     } catch (err) {
       if (capEl) capEl.textContent = err.message;
-      if (!isAuto) toast(err.message);
+      toast(err.message);
+      if (fromVoiceCall && callMode && activeGen === callGen) {
+        setCallUi("idle", err.message);
+        callMode = null;
+        setCallUi("idle", "Check your Gemini API key in Settings, then start the call again.");
+      }
     } finally {
       camBusy = false;
     }
   }
 
-  function syncAutoTalkLoop() {
-    if (camAutoTimer) { clearInterval(camAutoTimer); camAutoTimer = null; }
-    if ($("livecam-auto-check")?.checked && camStream) {
-      camAutoTimer = setInterval(() => askLiveCamera("", true), 7000);
+  function startCallListen(expectedGen) {
+    if (!callMode || expectedGen !== callGen) return;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      toast("Voice recognition is unavailable in this browser. Try Chrome or Edge on localhost:8090.");
+      endLiveCall();
+      return;
+    }
+    stopRecognitionOnly();
+    let gotResult = false;
+    const recog = new SR();
+    recog.lang = navigator.language || "en-US";
+    recog.continuous = false;
+    recog.interimResults = false;
+    camRecog = recog;
+
+    setCallUi(
+      "listening",
+      callMode === "camera"
+        ? "Show anything to the camera and speak — I will answer aloud and listen again."
+        : "Speak naturally — I will reply aloud and automatically listen again."
+    );
+
+    recog.onresult = (ev) => {
+      if (expectedGen !== callGen || !callMode) return;
+      const spoken = (ev.results?.[0]?.[0]?.transcript || "").trim();
+      if (spoken) {
+        gotResult = true;
+        if ($("livecam-input")) $("livecam-input").value = "";
+        stopRecognitionOnly();
+        askLiveCamera(spoken, true, expectedGen);
+      }
+    };
+
+    recog.onerror = (ev) => {
+      if (expectedGen !== callGen) return;
+      if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
+        toast("Microphone permission blocked. Allow mic access at http://localhost:8090.");
+        endLiveCall();
+      }
+    };
+
+    recog.onend = () => {
+      if (camRecog === recog) camRecog = null;
+      if (!callMode || expectedGen !== callGen || gotResult || camBusy || callState === "speaking") return;
+      callRetryTimer = setTimeout(() => {
+        if (callMode && expectedGen === callGen && !camBusy && callState === "listening") {
+          startCallListen(expectedGen);
+        }
+      }, 420);
+    };
+
+    try {
+      recog.start();
+    } catch {
+      callRetryTimer = setTimeout(() => {
+        if (callMode && expectedGen === callGen) startCallListen(expectedGen);
+      }, 650);
     }
   }
 
+  async function startLiveCall(mode) {
+    if (!(bridge().getApiKey?.() || "")) {
+      toast("Enter your Gemini API key in Themes & Settings first (free tier works!).");
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      toast("Live Voice Call requires Chrome or Edge on http://localhost:8090.");
+      return;
+    }
+    callGen++;
+    const myGen = callGen;
+    stopRecognitionOnly();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    callStartedCamera = false;
+
+    if (mode === "camera") {
+      if (!camStream) {
+        const ok = await startCamera();
+        if (!ok || myGen !== callGen) return;
+        callStartedCamera = true;
+      }
+    }
+    callMode = mode;
+    if ($("livecam-caption")) {
+      $("livecam-caption").classList.remove("hidden");
+      $("livecam-caption").textContent = mode === "camera"
+        ? "Camera-to-Voice Call connected — listening…"
+        : "Voice-to-Voice Call connected — listening…";
+    }
+    toast(mode === "camera" ? "Camera-to-Voice Call started!" : "Voice-to-Voice Call started!");
+    startCallListen(myGen);
+  }
+
+  function interruptLiveCall() {
+    if (!callMode) return;
+    callGen++;
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    stopRecognitionOnly();
+    camBusy = false;
+    startCallListen(callGen);
+  }
+
+  function endLiveCall() {
+    callGen++;
+    callMode = null;
+    stopRecognitionOnly();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    if (callStartedCamera) {
+      stopCamera(true);
+      callStartedCamera = false;
+    }
+    setCallUi("idle", "Hands-free mode automatically listens → thinks → speaks → listens again.");
+    if ($("livecam-caption")) $("livecam-caption").textContent = "Call ended.";
+    toast("Live Call ended.");
+  }
+
   function toggleCamMic() {
+    if (callMode) {
+      interruptLiveCall();
+      return;
+    }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { toast("Voice dictation unavailable in this browser."); return; }
-    if (camRecog) { try { camRecog.stop(); } catch {} camRecog = null; return; }
-    camRecog = new SR();
-    camRecog.lang = navigator.language || "en-US";
-    camRecog.onresult = (ev) => {
+    if (camRecog) { stopRecognitionOnly(); return; }
+    const recog = new SR();
+    recog.lang = navigator.language || "en-US";
+    camRecog = recog;
+    recog.onresult = (ev) => {
       const spoken = ev.results?.[0]?.[0]?.transcript || "";
       if (spoken) {
         if ($("livecam-input")) $("livecam-input").value = spoken;
         askLiveCamera(spoken, false);
       }
     };
-    camRecog.onend = () => { camRecog = null; };
-    camRecog.start();
-    toast("Listening… ask about what the camera sees!");
+    recog.onend = () => { if (camRecog === recog) camRecog = null; };
+    recog.start();
+    toast("Listening… ask a question!");
   }
 
   // ---------- 2. THREE REALISTIC PLAYABLE BROWSER DEMO GAMES ----------
@@ -759,17 +980,24 @@ requestAnimationFrame(loop);`
     loadAgents();
     renderAgents();
 
-    // Live Camera events
-    $("livecam-start-btn")?.addEventListener("click", startCamera);
-    $("livecam-stop-btn")?.addEventListener("click", () => stopCamera(false));
+    // Direct Hands-Free Live Call & Camera events
+    $("livecall-voice-btn")?.addEventListener("click", () => startLiveCall("voice"));
+    $("livecall-cam-btn")?.addEventListener("click", () => startLiveCall("camera"));
+    $("livecall-end-btn")?.addEventListener("click", endLiveCall);
+    $("livecall-interrupt-btn")?.addEventListener("click", interruptLiveCall);
+    $("livecam-start-btn")?.addEventListener("click", () => { startCamera(); });
+    $("livecam-stop-btn")?.addEventListener("click", () => {
+      if (callMode === "camera") endLiveCall();
+      else stopCamera(false);
+    });
     $("livecam-flip-btn")?.addEventListener("click", () => {
       camFacing = camFacing === "environment" ? "user" : "environment";
       if (camStream) startCamera();
     });
     $("livecam-ask-btn")?.addEventListener("click", () => askLiveCamera("", false));
     $("livecam-mic-btn")?.addEventListener("click", toggleCamMic);
-    $("livecam-auto-check")?.addEventListener("change", syncAutoTalkLoop);
     $("livecam-clear-btn")?.addEventListener("click", () => {
+      callHistory = [];
       if ($("livecam-log")) $("livecam-log").textContent = "";
     });
 

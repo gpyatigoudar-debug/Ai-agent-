@@ -167,9 +167,19 @@
                   <option value="free" selected>Free AI — Pollinations (No API Key, No Billing)</option>
                   <option value="gemini">Gemini API — Paid Key (gemini-nano-banana-2.1)</option>
                 </select>
-                <label class="field-label" for="imagine-prompt">Describe your visual</label>
-                <textarea id="imagine-prompt" class="text-input" rows="3" placeholder="Cute ginger cat sitting on a glowing neon desk, cinematic lighting"></textarea>
+                <label class="field-label" for="imagine-prompt">Describe exactly what you want</label>
+                <textarea id="imagine-prompt" class="text-input" rows="3" placeholder="Cute ginger cat wearing sunglasses walking on a sunny beach, sharp focus"></textarea>
                 <div class="control-row">
+                  <div class="control-group">
+                    <span class="field-label">Visual Style</span>
+                    <select id="imagine-style" class="compact-select">
+                      <option value="photorealistic" selected>Photorealistic</option>
+                      <option value="cinematic">Cinematic Film</option>
+                      <option value="3d-render">3D Render / Pixar</option>
+                      <option value="anime">Anime / Illustration</option>
+                      <option value="digital-art">Digital Concept Art</option>
+                    </select>
+                  </div>
                   <div class="control-group">
                     <span class="field-label">Aspect Ratio</span>
                     <select id="imagine-ratio" class="compact-select">
@@ -188,8 +198,12 @@
                     </select>
                   </div>
                 </div>
+                <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                  <input id="imagine-enhance-check" type="checkbox" checked />
+                  Smart Prompt Enhance (uses free Gemini text to match your description closely)
+                </label>
                 <button id="imagine-generate-btn" class="btn btn-primary btn-block" type="button">Create Free AI Image</button>
-                <p id="imagine-helper-text" class="helper-text">100% free — no API key or card needed. Pollinations' free tier allows roughly 1 image every ~45 seconds per IP; switch to Gemini API above only if you enable billing.</p>
+                <p id="imagine-helper-text" class="helper-text">100% free — no card needed. Pollinations' free tier allows roughly 1 image every ~45 seconds per IP; Smart Enhance expands short prompts so results match what you asked for.</p>
               </div>
               <div id="imagine-output" class="panel-card stage-card">
                 <p class="muted-center">Ready to render — free AI images or imported photos appear here and save straight to your PC or phone.</p>
@@ -204,16 +218,16 @@
               <div id="imagine-gallery" class="gallery-grid"></div>
             </div>
 
-            <!-- Video Mode Panel (Free Motion Video + Optional Paid API) -->
+            <!-- Video Mode Panel (Multi-Scene Free Storyboard Video + Optional Paid API) -->
             <div id="imagine-video-panel" class="stack-list hidden">
               <div class="panel-card">
                 <label class="field-label" for="video-provider">Video Engine</label>
                 <select id="video-provider" class="compact-select">
-                  <option value="free" selected>Free Motion Video (Unlimited, No API Key — WebM/MP4)</option>
+                  <option value="free" selected>Free Multi-Scene Story Video (Unlimited, No Card — WebM/MP4)</option>
                   <option value="gemini">Gemini / Veo Paid API (Requires Billing)</option>
                 </select>
-                <label class="field-label" for="video-prompt">Describe your video scene</label>
-                <textarea id="video-prompt" class="text-input" rows="3" placeholder="Cat walking across a glowing neon city rooftop at sunset, cinematic lighting"></textarea>
+                <label class="field-label" for="video-prompt">Describe the full video story &amp; actions</label>
+                <textarea id="video-prompt" class="text-input" rows="3" placeholder="A ginger cat wakes up on a rooftop, walks across glowing neon bridges at sunset, then watches fireworks over the city"></textarea>
                 <div class="control-row">
                   <div class="control-group">
                     <span class="field-label">Aspect Ratio</span>
@@ -226,14 +240,23 @@
                   <div class="control-group">
                     <span class="field-label">Duration</span>
                     <select id="video-duration" class="compact-select">
-                      <option value="5">5 seconds</option>
-                      <option value="8" selected>8 seconds</option>
-                      <option value="12">12 seconds</option>
+                      <option value="6">6 seconds</option>
+                      <option value="10" selected>10 seconds</option>
+                      <option value="15">15 seconds</option>
+                    </select>
+                  </div>
+                  <div class="control-group" id="video-scenes-group">
+                    <span class="field-label">Storyboard Scenes</span>
+                    <select id="video-scenes" class="compact-select">
+                      <option value="1">1 Scene (Fast)</option>
+                      <option value="3" selected>3 Scenes (Story)</option>
+                      <option value="4">4 Scenes (Full Story)</option>
                     </select>
                   </div>
                   <div class="control-group" id="video-motion-group">
-                    <span class="field-label">Camera Motion</span>
+                    <span class="field-label">Camera Style</span>
                     <select id="video-motion" class="compact-select">
+                      <option value="auto" selected>Auto Variety (Best)</option>
                       <option value="zoom-in">Slow Zoom In</option>
                       <option value="zoom-out">Slow Zoom Out</option>
                       <option value="pan-right">Pan Left → Right</option>
@@ -250,18 +273,22 @@
                   </div>
                 </div>
                 <div class="row-between wrap-row" id="video-free-extras">
-                  <label class="btn btn-outline btn-sm file-btn">
-                    Optional: Pick Own Photo
-                    <input id="video-source-input" type="file" accept="image/*" hidden />
-                  </label>
+                  <div class="button-row">
+                    <label class="btn btn-outline btn-sm file-btn">
+                      Pick 1–6 Own Photos
+                      <input id="video-source-input" type="file" accept="image/*" multiple hidden />
+                    </label>
+                    <button id="video-clear-photos-btn" class="btn btn-ghost btn-sm hidden" type="button">Clear Photos</button>
+                  </div>
                   <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
                     <input id="video-caption-check" type="checkbox" checked />
-                    Add subtle caption text
+                    Scene subtitle captions
                   </label>
-                  <span id="video-source-label" class="helper-text">Auto-generates a free AI scene from your prompt</span>
+                  <span id="video-source-label" class="helper-text">Auto-plans scenes &amp; generates matching free AI keyframes</span>
                 </div>
+                <div id="video-plan-box" class="queue-box hidden"></div>
                 <div class="button-row">
-                  <button id="video-generate-btn" class="btn btn-primary flex-1" type="button">Create Free Video</button>
+                  <button id="video-generate-btn" class="btn btn-primary flex-1" type="button">Create Free Multi-Scene Video</button>
                   <button id="video-cancel-btn" class="btn btn-outline hidden" type="button">Cancel</button>
                 </div>
                 <p id="video-helper-text" class="helper-text">Unlimited &amp; 100% free in your browser — turns a free AI scene (or your own photo) into a smooth animated video with camera motion and glowing bokeh particles. Downloads directly to your PC or phone.</p>
@@ -352,49 +379,60 @@
           </div>
         </section>
 
-        <!-- LIVE CAMERA CONVERSATION VIEW -->
-        <section id="tab-livecam" class="tab-view" aria-label="Live Camera AI Conversation">
+        <!-- LIVE VOICE & CAMERA CALL VIEW -->
+        <section id="tab-livecam" class="tab-view" aria-label="Live Voice and Camera AI Call">
           <div class="scroll-panel">
             <div class="panel-card">
               <div class="row-between wrap-row">
                 <div>
-                  <h3>Live Camera AI Conversation</h3>
-                  <p class="helper-text">Turn on your webcam or phone camera to show anything live, talk by voice or text, and hear Gemini respond out loud.</p>
+                  <h3>Direct Live Call · Voice &amp; Camera</h3>
+                  <p class="helper-text">Talk naturally hands-free — choose <strong>Voice-to-Voice Call</strong> or <strong>Camera-to-Voice Call</strong>. AI listens, remembers the chat, answers out loud in your chosen voice, and listens again automatically.</p>
                 </div>
-                <div class="button-row">
-                  <button id="livecam-start-btn" class="btn btn-primary btn-sm" type="button">Start Camera</button>
-                  <button id="livecam-flip-btn" class="btn btn-outline btn-sm" type="button">Flip Camera</button>
-                  <button id="livecam-stop-btn" class="btn btn-ghost btn-sm hidden" type="button">Stop</button>
-                </div>
+                <span id="livecall-state-pill" class="status-pill">READY</span>
               </div>
-              <div class="livecam-stage">
-                <video id="livecam-video" autoplay playsinline muted></video>
-                <div id="livecam-placeholder" class="muted-center">Camera is off — click Start Camera to begin live visual conversation.</div>
-                <div id="livecam-caption" class="livecam-caption hidden"></div>
+
+              <div class="button-row">
+                <button id="livecall-voice-btn" class="btn btn-primary flex-1" type="button">📞 Start Voice-to-Voice Call</button>
+                <button id="livecall-cam-btn" class="btn btn-tonal flex-1" type="button">🎥 Start Camera-to-Voice Call</button>
+                <button id="livecall-end-btn" class="btn btn-outline hidden" type="button">End Call</button>
               </div>
+
               <div class="row-between wrap-row">
+                <div class="button-row">
+                  <button id="livecam-start-btn" class="btn btn-outline btn-sm" type="button">Camera Only</button>
+                  <button id="livecam-flip-btn" class="btn btn-outline btn-sm" type="button">Flip Camera</button>
+                  <button id="livecam-stop-btn" class="btn btn-ghost btn-sm hidden" type="button">Stop Cam</button>
+                </div>
                 <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
                   <input id="livecam-speak-check" type="checkbox" checked />
-                  Speak replies aloud (uses selected voice)
-                </label>
-                <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-                  <input id="livecam-auto-check" type="checkbox" />
-                  Auto-talk every 7s
+                  Speak replies aloud (Girl/Boy/Child/Elder)
                 </label>
               </div>
+
+              <div class="livecam-stage">
+                <video id="livecam-video" autoplay playsinline muted></video>
+                <div id="livecam-placeholder" class="muted-center">Tap <strong>Start Voice-to-Voice Call</strong> to talk hands-free, or <strong>Start Camera-to-Voice Call</strong> to show things live while talking.</div>
+                <div id="livecam-caption" class="livecam-caption hidden"></div>
+              </div>
+
+              <div class="row-between wrap-row">
+                <span id="livecall-hint" class="helper-text">Hands-free mode automatically listens → thinks → speaks → listens again.</span>
+                <button id="livecall-interrupt-btn" class="btn btn-ghost btn-sm hidden" type="button">Interrupt &amp; Speak</button>
+              </div>
+
               <div class="composer-bar">
-                <button id="livecam-mic-btn" class="icon-btn" type="button" title="Speak question" aria-label="Speak question">🎤</button>
-                <textarea id="livecam-input" class="composer-input" rows="1" placeholder="Ask about what your camera sees right now…"></textarea>
-                <button id="livecam-ask-btn" class="btn btn-primary send-btn" type="button">Ask Live</button>
+                <button id="livecam-mic-btn" class="icon-btn" type="button" title="Single voice question" aria-label="Single voice question">🎤</button>
+                <textarea id="livecam-input" class="composer-input" rows="1" placeholder="Or type a message during your live call…"></textarea>
+                <button id="livecam-ask-btn" class="btn btn-primary send-btn" type="button">Send</button>
               </div>
             </div>
             <div class="panel-card">
               <div class="row-between">
-                <h3>Live Conversation Log</h3>
+                <h3>Live Call Transcript</h3>
                 <button id="livecam-clear-btn" class="btn btn-ghost btn-sm" type="button">Clear</button>
               </div>
               <div id="livecam-log" class="stack-list">
-                <p class="muted-center">Messages and live camera observations appear here.</p>
+                <p class="muted-center">Your live voice-to-voice and camera-to-voice conversation appears here.</p>
               </div>
             </div>
           </div>
