@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.ExportShareHelper
+import com.example.data.VoiceProfile
 import com.example.ui.components.Ai3DAvatar
 import com.example.ui.components.StudioTopHeader
 import com.example.ui.components.VoiceWaveformCanvas
@@ -80,6 +81,7 @@ fun VoiceScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
     val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
+    val speechWordPulse by viewModel.speechWordPulse.collectAsStateWithLifecycle()
     val isListening by viewModel.isListening.collectAsStateWithLifecycle()
     val liveTranscript by viewModel.liveTranscript.collectAsStateWithLifecycle()
     val voiceCheck by viewModel.voiceCheck.collectAsStateWithLifecycle()
@@ -174,16 +176,132 @@ fun VoiceScreen(
                             isListening = isListening || voiceCheck.active,
                             isThinking = voiceChatState is VoiceChatState.Thinking,
                             audioLevel = voiceCheck.normalizedLevel,
-                            height = 190.dp
+                            lipSyncEnabled = settings.avatarLipSyncMode,
+                            wordPulse = speechWordPulse,
+                            height = 210.dp
                         )
                         VoiceWaveformCanvas(
                             active = isSpeaking || isListening || voiceCheck.active,
                             level = voiceCheck.normalizedLevel,
                             modifier = Modifier
                                 .padding(horizontal = 16.dp)
-                                .height(36.dp)
+                                .height(32.dp)
                         )
-                        Spacer(Modifier.height(6.dp))
+                        // Avatar motion mode toggle (Natural Lip-Sync vs Calm)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Avatar Mode",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Surface(
+                                onClick = { viewModel.setAvatarLipSyncMode(true) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (settings.avatarLipSyncMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (settings.avatarLipSyncMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier.testTag("avatar_mode_lipsync")
+                            ) {
+                                Text(
+                                    text = "Mouth Sync",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (settings.avatarLipSyncMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                            Surface(
+                                onClick = { viewModel.setAvatarLipSyncMode(false) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (!settings.avatarLipSyncMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (!settings.avatarLipSyncMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier.testTag("avatar_mode_calm")
+                            ) {
+                                Text(
+                                    text = "Calm",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (!settings.avatarLipSyncMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4 Voice Profiles selector (Girl, Boy, Child, Elder)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Choose Voice (4 Profiles)", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Tap any voice to switch & hear it with mouth sync",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        VoiceProfile.entries.forEach { profile ->
+                            val selected = settings.voiceProfile == profile
+                            Surface(
+                                onClick = { viewModel.setVoiceProfile(profile, previewSpeak = true) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("voice_profile_${profile.id}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = profile.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = profile.shortDesc,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -267,9 +385,9 @@ fun VoiceScreen(
                                 Text(String.format("%.2f", settings.voicePitch), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                             }
                             Slider(
-                                value = settings.voicePitch,
+                                value = settings.voicePitch.coerceIn(0.55f, 1.80f),
                                 onValueChange = { viewModel.setVoiceParams(settings.voiceRate, it) },
-                                valueRange = 0.7f..1.5f
+                                valueRange = 0.55f..1.80f
                             )
                         }
 

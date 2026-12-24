@@ -11,6 +11,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.NetworkMonitor
 import com.example.data.StudioSettings
 import com.example.data.ThemePreferences
+import com.example.data.VoiceProfile
 import com.example.data.WorkspaceRepository
 import com.example.data.ai.ChatModelMode
 import com.example.data.ai.ChatTurn
@@ -109,6 +110,7 @@ class WorkspaceViewModel(
 
     val ttsReady: StateFlow<Boolean> = voiceEngine.ttsReady
     val isSpeaking: StateFlow<Boolean> = voiceEngine.isSpeaking
+    val speechWordPulse: StateFlow<Float> = voiceEngine.speechWordPulse
     val isListening: StateFlow<Boolean> = voiceEngine.isListening
     val liveTranscript: StateFlow<String> = voiceEngine.liveTranscript
     val voiceCheck: StateFlow<VoiceCheckMetrics> = voiceEngine.voiceCheck
@@ -216,7 +218,7 @@ class WorkspaceViewModel(
 
     fun startTextReader(text: String, startIndex: Int = 0) {
         val cfg = settings.value
-        voiceEngine.startLongTextReader(text, cfg.voiceRate, cfg.voicePitch, startIndex)
+        voiceEngine.startLongTextReader(text, cfg.voiceRate, cfg.voicePitch, startIndex, cfg.voiceProfile)
     }
 
     fun jumpToReaderSentence(index: Int) {
@@ -235,8 +237,21 @@ class WorkspaceViewModel(
         viewModelScope.launch { themePrefs.setTheme(themeId) }
     }
 
+    fun setVoiceProfile(profile: VoiceProfile, previewSpeak: Boolean = true) {
+        viewModelScope.launch {
+            themePrefs.setVoiceProfile(profile)
+            if (previewSpeak) {
+                voiceEngine.speak(profile.sampleText, profile.defaultRate, profile.defaultPitch, profile)
+            }
+        }
+    }
+
     fun setVoiceParams(rate: Float, pitch: Float) {
         viewModelScope.launch { themePrefs.setVoiceParams(rate, pitch) }
+    }
+
+    fun setAvatarLipSyncMode(enabled: Boolean) {
+        viewModelScope.launch { themePrefs.setAvatarLipSyncMode(enabled) }
     }
 
     fun setAutoSync(enabled: Boolean) {
@@ -469,13 +484,13 @@ class WorkspaceViewModel(
                 }
             }
             val cfg = settings.value
-            voiceEngine.speak(finalScript, cfg.voiceRate, cfg.voicePitch)
+            voiceEngine.speak(finalScript, cfg.voiceRate, cfg.voicePitch, cfg.voiceProfile)
             val repo = repository
             if (isGuest || repo == null) {
                 _statusMessage.value = "Speaking now (guest mode — sign in to save WAV & history)."
                 return@launch
             }
-            voiceEngine.synthesizeToWavFile(finalScript, cfg.voiceRate, cfg.voicePitch) { file ->
+            voiceEngine.synthesizeToWavFile(finalScript, cfg.voiceRate, cfg.voicePitch, cfg.voiceProfile) { file ->
                 _lastExportedWav.value = file
                 viewModelScope.launch {
                     repo.saveEntry(
@@ -510,7 +525,8 @@ class WorkspaceViewModel(
                 val reply = "Demo Voice Check heard: \"$spoken\". Your microphone and speech playback are working offline."
                 _voiceChatLog.value = _voiceChatLog.value + ("Demo Check" to reply)
                 _voiceChatState.value = VoiceChatState.Speaking
-                voiceEngine.speak(reply, settings.value.voiceRate, settings.value.voicePitch)
+                val cfg = settings.value
+                voiceEngine.speak(reply, cfg.voiceRate, cfg.voicePitch, cfg.voiceProfile)
             }
             return
         }
@@ -532,7 +548,8 @@ class WorkspaceViewModel(
                     )
                     _voiceChatLog.value = _voiceChatLog.value + ("Aether" to reply)
                     _voiceChatState.value = VoiceChatState.Speaking
-                    voiceEngine.speak(reply, settings.value.voiceRate, settings.value.voicePitch)
+                    val cfg = settings.value
+                    voiceEngine.speak(reply, cfg.voiceRate, cfg.voicePitch, cfg.voiceProfile)
                     val repo = repository
                     if (!isGuest && repo != null) {
                         repo.saveEntry(
@@ -573,8 +590,8 @@ class WorkspaceViewModel(
     }
 
     fun testSampleVoicePlayback() {
-        val sample = "Aether Studio voice check complete. Audio synthesis, pitch, and speed controls are calibrated."
-        voiceEngine.speak(sample, settings.value.voiceRate, settings.value.voicePitch)
+        val cfg = settings.value
+        voiceEngine.speak(cfg.voiceProfile.sampleText, cfg.voiceRate, cfg.voicePitch, cfg.voiceProfile)
     }
 
     fun askCustomerQuestion(question: String, folderId: String? = null) {

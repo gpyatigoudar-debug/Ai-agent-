@@ -1,4 +1,4 @@
-const CACHE_NAME = "aether-studio-web-v4";
+const CACHE_NAME = "aether-studio-web-v5";
 const ASSETS = [
   "./",
   "./index.html",

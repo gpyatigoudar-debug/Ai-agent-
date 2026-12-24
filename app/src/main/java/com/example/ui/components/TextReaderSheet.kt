@@ -233,9 +233,9 @@ fun TextReaderSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Slider(
-                        value = voicePitch,
+                        value = voicePitch.coerceIn(0.55f, 1.80f),
                         onValueChange = { onVoiceParamsChange(voiceRate, it) },
-                        valueRange = 0.7f..1.5f
+                        valueRange = 0.55f..1.80f
                     )
                 }
             }

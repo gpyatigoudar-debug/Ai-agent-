@@ -680,6 +680,8 @@ private fun DesktopCompanionPane(
     val chatState by viewModel.chatState.collectAsStateWithLifecycle()
     val voiceChatState by viewModel.voiceChatState.collectAsStateWithLifecycle()
     val voiceCheck by viewModel.voiceCheck.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val speechWordPulse by viewModel.speechWordPulse.collectAsStateWithLifecycle()
 
     val isThinking = chatState is TextGenState.Loading ||
         chatState is TextGenState.Streaming ||
@@ -740,6 +742,8 @@ private fun DesktopCompanionPane(
                 isListening = isListening || voiceCheck.active,
                 isThinking = isThinking,
                 audioLevel = voiceCheck.normalizedLevel,
+                lipSyncEnabled = settings.avatarLipSyncMode,
+                wordPulse = speechWordPulse,
                 height = 200.dp
             )
         }

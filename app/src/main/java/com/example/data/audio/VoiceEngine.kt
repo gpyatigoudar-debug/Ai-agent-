@@ -12,7 +12,9 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Log
+import com.example.data.VoiceProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,12 +57,16 @@ class VoiceEngine(private val context: Context) {
     private var readerSentences: List<String> = emptyList()
     private var readerRate: Float = 1.0f
     private var readerPitch: Float = 1.0f
+    private var readerProfile: VoiceProfile = VoiceProfile.GIRL
 
     private val _ttsReady = MutableStateFlow(false)
     val ttsReady: StateFlow<Boolean> = _ttsReady.asStateFlow()
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
+
+    private val _speechWordPulse = MutableStateFlow(0f)
+    val speechWordPulse: StateFlow<Float> = _speechWordPulse.asStateFlow()
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
@@ -102,6 +108,7 @@ class VoiceEngine(private val context: Context) {
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 _isSpeaking.value = true
+                _speechWordPulse.value = 0.8f
                 if (utteranceId != null && utteranceId.startsWith("rdr_")) {
                     val idx = utteranceId.removePrefix("rdr_").substringBefore("_").toIntOrNull()
                     if (idx != null) {
@@ -113,7 +120,14 @@ class VoiceEngine(private val context: Context) {
                 }
             }
 
+            override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                super.onRangeStart(utteranceId, start, end, frame)
+                val len = (end - start).coerceIn(1, 12)
+                _speechWordPulse.value = (0.45f + (len / 12f) * 0.55f).coerceIn(0.45f, 1f)
+            }
+
             override fun onDone(utteranceId: String?) {
+                _speechWordPulse.value = 0f
                 if (utteranceId != null && utteranceId.startsWith("rdr_") && readerActive) {
                     val idx = utteranceId.removePrefix("rdr_").substringBefore("_").toIntOrNull() ?: 0
                     val next = idx + 1
@@ -131,6 +145,7 @@ class VoiceEngine(private val context: Context) {
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
+                _speechWordPulse.value = 0f
                 _isSpeaking.value = false
                 if (utteranceId != null && utteranceId.startsWith("rdr_")) {
                     readerActive = false
@@ -138,6 +153,37 @@ class VoiceEngine(private val context: Context) {
                 }
             }
         })
+    }
+
+    private fun applyVoiceProfile(profile: VoiceProfile, rate: Float, pitch: Float) {
+        val engine = tts ?: return
+        engine.setSpeechRate(rate.coerceIn(0.6f, 2.0f))
+        engine.setPitch(pitch.coerceIn(0.55f, 1.80f))
+        try {
+            val available: List<Voice> = engine.voices?.toList().orEmpty()
+            if (available.isNotEmpty()) {
+                val lang = Locale.getDefault().language.lowercase()
+                val sameLang = available.filter { it.locale.language.lowercase() == lang && !it.isNetworkConnectionRequired }
+                    .ifEmpty { available.filter { it.locale.language.lowercase() == lang } }
+                    .ifEmpty { available }
+                val femaleTokens = listOf("female", "woman", "girl", "sfg", "tpc", "iob", "samantha", "zira", "aria", "jenny", "karen", "moira", "tessa", "victoria", "eva")
+                val maleTokens = listOf("male", "man", "boy", "iom", "tpd", "rjs", "david", "daniel", "alex", "mark", "guy", "fred", "oliver", "george", "arthur")
+                val desiredTokens = if (profile.preferFemale) femaleTokens else maleTokens
+                val oppositeTokens = if (profile.preferFemale) maleTokens else femaleTokens
+                val matched = sameLang.firstOrNull { v ->
+                    val name = v.name.lowercase()
+                    desiredTokens.any { name.contains(it) } && oppositeTokens.none { name.contains(it) }
+                } ?: sameLang.firstOrNull { v ->
+                    val name = v.name.lowercase()
+                    desiredTokens.any { name.contains(it) }
+                } ?: sameLang.firstOrNull()
+                if (matched != null) {
+                    engine.voice = matched
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Voice profile selection fallback", e)
+        }
     }
 
     private fun chunkTextForTts(text: String): List<String> {
@@ -165,7 +211,8 @@ class VoiceEngine(private val context: Context) {
         text: String,
         rate: Float = 1.0f,
         pitch: Float = 1.0f,
-        startIndex: Int = 0
+        startIndex: Int = 0,
+        profile: VoiceProfile = VoiceProfile.GIRL
     ) {
         if (!_ttsReady.value || text.isBlank()) {
             _lastError.value = if (!_ttsReady.value) "Speech engine unavailable on this device." else null
@@ -175,7 +222,8 @@ class VoiceEngine(private val context: Context) {
         if (chunks.isEmpty()) return
         readerSentences = chunks
         readerRate = rate.coerceIn(0.6f, 2.0f)
-        readerPitch = pitch.coerceIn(0.7f, 1.5f)
+        readerPitch = pitch.coerceIn(0.55f, 1.80f)
+        readerProfile = profile
         readerActive = true
         attachDefaultProgressListener()
         val safeIdx = startIndex.coerceIn(0, chunks.lastIndex)
@@ -194,14 +242,18 @@ class VoiceEngine(private val context: Context) {
 
     private fun speakReaderSentence(index: Int) {
         val sentence = readerSentences.getOrNull(index) ?: return
-        tts?.setSpeechRate(readerRate)
-        tts?.setPitch(readerPitch)
+        applyVoiceProfile(readerProfile, readerRate, readerPitch)
         val uttId = "rdr_${index}_${System.currentTimeMillis()}"
         tts?.speak(sentence, TextToSpeech.QUEUE_FLUSH, null, uttId)
         _isSpeaking.value = true
     }
 
-    fun speak(text: String, rate: Float = 1.0f, pitch: Float = 1.0f) {
+    fun speak(
+        text: String,
+        rate: Float = 1.0f,
+        pitch: Float = 1.0f,
+        profile: VoiceProfile = VoiceProfile.GIRL
+    ) {
         if (!_ttsReady.value || text.isBlank()) {
             _lastError.value = if (!_ttsReady.value) "Speech engine unavailable on this device." else null
             return
@@ -209,8 +261,7 @@ class VoiceEngine(private val context: Context) {
         _lastError.value = null
         readerActive = false
         attachDefaultProgressListener()
-        tts?.setSpeechRate(rate.coerceIn(0.6f, 2.0f))
-        tts?.setPitch(pitch.coerceIn(0.7f, 1.5f))
+        applyVoiceProfile(profile, rate, pitch)
         val chunks = chunkTextForTts(text)
         chunks.forEachIndexed { idx, chunk ->
             val mode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
@@ -223,6 +274,7 @@ class VoiceEngine(private val context: Context) {
         readerActive = false
         tts?.stop()
         _isSpeaking.value = false
+        _speechWordPulse.value = 0f
         _readerState.value = _readerState.value.copy(isReading = false)
     }
 
@@ -230,6 +282,7 @@ class VoiceEngine(private val context: Context) {
         text: String,
         rate: Float = 1.0f,
         pitch: Float = 1.0f,
+        profile: VoiceProfile = VoiceProfile.GIRL,
         onComplete: (File?) -> Unit
     ) {
         if (!_ttsReady.value || text.isBlank()) {
@@ -239,8 +292,7 @@ class VoiceEngine(private val context: Context) {
         val dir = File(context.filesDir, "generated_media").apply { mkdirs() }
         val outFile = File(dir, "aether_voice_${System.currentTimeMillis()}.wav")
         val uttId = "wav_${UUID.randomUUID()}"
-        tts?.setSpeechRate(rate.coerceIn(0.6f, 1.8f))
-        tts?.setPitch(pitch.coerceIn(0.7f, 1.5f))
+        applyVoiceProfile(profile, rate, pitch)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 _isSpeaking.value = true
@@ -248,12 +300,14 @@ class VoiceEngine(private val context: Context) {
 
             override fun onDone(utteranceId: String?) {
                 _isSpeaking.value = false
+                _speechWordPulse.value = 0f
                 if (utteranceId == uttId) onComplete(outFile.takeIf { it.exists() })
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
                 _isSpeaking.value = false
+                _speechWordPulse.value = 0f
                 if (utteranceId == uttId) onComplete(null)
             }
         })

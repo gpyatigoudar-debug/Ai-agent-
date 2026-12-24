@@ -237,9 +237,42 @@
         <section id="tab-voice" class="tab-view" aria-label="Voice Studio">
           <div class="scroll-panel">
             <div class="panel-card avatar-stage">
-              <canvas id="voice-avatar-canvas" width="520" height="240" aria-label="Interactive 3D talking AI avatar — drag to rotate"></canvas>
-              <span class="stage-hint">Drag to rotate 3D avatar · Reacts to speech &amp; mic</span>
+              <canvas id="voice-avatar-canvas" width="520" height="248" aria-label="Interactive 3D talking AI avatar — drag to rotate"></canvas>
+              <div class="avatar-mode-row">
+                <span class="stage-hint">Drag to tilt · Real mouth lip-sync &amp; blink</span>
+                <div class="mode-pills">
+                  <button id="avatar-mode-lipsync" class="mode-pill active" type="button">Mouth Sync</button>
+                  <button id="avatar-mode-calm" class="mode-pill" type="button">Calm</button>
+                </div>
+              </div>
               <div class="meter-track"><div id="voice-wave-fill" class="meter-fill"></div></div>
+            </div>
+
+            <div class="panel-card">
+              <div class="row-between wrap-row">
+                <div>
+                  <h3>Choose Voice (4 Profiles)</h3>
+                  <p class="helper-text">Tap any voice to switch &amp; hear a live preview with mouth movement.</p>
+                </div>
+              </div>
+              <div class="voice-grid" id="voice-profile-grid">
+                <button class="voice-card active" data-voice="girl" type="button">
+                  <strong>Girl</strong>
+                  <span>Warm female</span>
+                </button>
+                <button class="voice-card" data-voice="boy" type="button">
+                  <strong>Boy</strong>
+                  <span>Clear male</span>
+                </button>
+                <button class="voice-card" data-voice="child" type="button">
+                  <strong>Child</strong>
+                  <span>Light kid</span>
+                </button>
+                <button class="voice-card" data-voice="elder" type="button">
+                  <strong>Elder</strong>
+                  <span>Deep older</span>
+                </button>
+              </div>
             </div>
 
             <div class="panel-card">
@@ -253,8 +286,8 @@
                   <input id="voice-rate-slider" type="range" min="0.6" max="2.0" step="0.05" value="1.0" />
                 </div>
                 <div class="control-group slider-row">
-                  <label for="voice-pitch-slider">Pitch: <strong id="voice-pitch-val">1.00</strong></label>
-                  <input id="voice-pitch-slider" type="range" min="0.7" max="1.5" step="0.05" value="1.0" />
+                  <label for="voice-pitch-slider">Pitch: <strong id="voice-pitch-val">1.24</strong></label>
+                  <input id="voice-pitch-slider" type="range" min="0.55" max="1.80" step="0.02" value="1.24" />
                 </div>
               </div>
               <div class="button-row">

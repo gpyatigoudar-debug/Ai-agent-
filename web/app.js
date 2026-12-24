@@ -19,6 +19,13 @@
     insights: ["Live Insights", () => "Live chart with embedded images · Customer Q&A"]
   };
 
+  const VOICE_PROFILES = {
+    girl: { id: "girl", label: "Girl", rate: 1.0, pitch: 1.24, preferFemale: true, sample: "Hi! I am the Girl voice. Watch my mouth move as I talk with you." },
+    boy: { id: "boy", label: "Boy", rate: 0.98, pitch: 0.88, preferFemale: false, sample: "Hey there! I am the Boy voice. Ready to chat and help with your work." },
+    child: { id: "child", label: "Child", rate: 1.12, pitch: 1.62, preferFemale: true, sample: "Hello friend! I am the Child voice, excited to play and create together!" },
+    elder: { id: "elder", label: "Elder", rate: 0.80, pitch: 0.62, preferFemale: false, sample: "Greetings. I am the Elder voice — calm, steady, and wise." }
+  };
+
   let state = {
     profileName: "",
     isGuest: false,
@@ -31,8 +38,10 @@
     textModel: "gemini-3.5-flash-lite",
     imageModel: "gemini-nano-banana-2.1",
     videoModel: "veo-3.1-generate-preview",
+    voiceProfile: "girl",
     voiceRate: 1.0,
-    voicePitch: 1.0,
+    voicePitch: 1.24,
+    avatarLipSync: true,
     folders: [{ id: "fld_default", name: "General", color: "#22D3EE" }],
     entries: [],
     messages: [],
@@ -44,6 +53,7 @@
   // Volatile runtime state (never persisted in Guest mode)
   let deferredInstallPrompt = null;
   let isSpeaking = false;
+  let speechWordPulse = 0;
   let isListening = false;
   let isThinking = false;
   let micActive = false;
@@ -102,8 +112,10 @@
         textModel: state.textModel,
         imageModel: state.imageModel,
         videoModel: state.videoModel,
+        voiceProfile: state.voiceProfile,
         voiceRate: state.voiceRate,
         voicePitch: state.voicePitch,
+        avatarLipSync: state.avatarLipSync,
         folders: state.folders,
         entries: state.entries,
         messages: state.messages
@@ -1079,27 +1091,69 @@
   }
 
   // ---------- Voice Synthesis, Dictation & Mic Demo Check ----------
+  let cachedVoices = [];
+  function refreshSystemVoices() {
+    if ("speechSynthesis" in window) {
+      cachedVoices = window.speechSynthesis.getVoices() || [];
+    }
+  }
+  if ("speechSynthesis" in window) {
+    refreshSystemVoices();
+    window.speechSynthesis.onvoiceschanged = refreshSystemVoices;
+  }
+
+  function pickSystemVoice(profile) {
+    if (!cachedVoices.length) refreshSystemVoices();
+    if (!cachedVoices.length) return null;
+    const langPrefix = (navigator.language || "en").slice(0, 2).toLowerCase();
+    const sameLang = cachedVoices.filter((v) => (v.lang || "").toLowerCase().startsWith(langPrefix));
+    const pool = sameLang.length ? sameLang : cachedVoices;
+    const femaleTokens = ["female", "woman", "girl", "samantha", "zira", "aria", "jenny", "eva", "karen", "moira", "tessa", "victoria", "google us english", "sfg", "tpc"];
+    const maleTokens = ["male", "man", "boy", "david", "daniel", "alex", "mark", "guy", "fred", "oliver", "george", "arthur", "google uk english male", "iom", "rjs"];
+    const desired = profile.preferFemale ? femaleTokens : maleTokens;
+    const opposite = profile.preferFemale ? maleTokens : femaleTokens;
+    return pool.find((v) => {
+      const n = (v.name || "").toLowerCase();
+      return desired.some((t) => n.includes(t)) && !opposite.some((t) => n.includes(t));
+    }) || pool.find((v) => desired.some((t) => (v.name || "").toLowerCase().includes(t))) || pool[0] || null;
+  }
+
   function speakText(text, onEnd) {
     if (!("speechSynthesis" in window)) {
       showToast("Speech synthesis is not supported in this browser.");
       return;
     }
     window.speechSynthesis.cancel();
+    const profile = VOICE_PROFILES[state.voiceProfile] || VOICE_PROFILES.girl;
     const u = new SpeechSynthesisUtterance(text);
-    u.rate = state.voiceRate;
-    u.pitch = state.voicePitch;
-    u.onstart = () => { isSpeaking = true; };
+    const chosen = pickSystemVoice(profile);
+    if (chosen) u.voice = chosen;
+    u.rate = Math.max(0.6, Math.min(2.0, state.voiceRate));
+    u.pitch = Math.max(0.55, Math.min(1.80, state.voicePitch));
+    u.onstart = () => {
+      isSpeaking = true;
+      speechWordPulse = 0.82;
+    };
+    u.onboundary = (e) => {
+      const len = Math.max(1, Math.min(10, e.charLength || 4));
+      speechWordPulse = 0.48 + (len / 10) * 0.52;
+    };
     u.onend = () => {
       isSpeaking = false;
+      speechWordPulse = 0;
       if (onEnd) onEnd();
     };
-    u.onerror = () => { isSpeaking = false; };
+    u.onerror = () => {
+      isSpeaking = false;
+      speechWordPulse = 0;
+    };
     window.speechSynthesis.speak(u);
   }
 
   function stopAllAudio() {
     readerActive = false;
     isSpeaking = false;
+    speechWordPulse = 0;
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     if (recognition) { try { recognition.stop(); } catch {} }
     stopMicCheck();
@@ -1261,8 +1315,34 @@
 
     const cs = getComputedStyle(document.documentElement);
     const accent = cs.getPropertyValue("--primary").trim() || "#38BDF8";
+    const lipSyncOn = state.avatarLipSync !== false;
+
+    // Gentle decay of word-boundary pulse for organic mouth closing between words
+    speechWordPulse = Math.max(0, speechWordPulse - 0.04);
+
+    // Organic multi-harmonic syllable cadence
+    const syllable = Math.min(1,
+      0.52 * Math.abs(Math.sin(t * 11.4)) +
+      0.33 * Math.abs(Math.sin(t * 18.7 + 1.1)) +
+      0.15 * Math.max(0, Math.sin(t * 5.2))
+    );
+    const speechGate = Math.sin(t * 3.1 + 0.4) > -0.78 ? 1 : 0.18;
+    const mouthOpen = (isSpeaking && lipSyncOn)
+      ? Math.max(0.05, Math.min(1, ((0.18 + syllable * 0.82) * speechGate) * (speechWordPulse > 0.1 ? 0.72 : 1) + speechWordPulse * 0.28))
+      : (micActive && lipSyncOn)
+        ? Math.min(0.22, micLevel * 0.22)
+        : 0;
+
+    // Natural periodic eye blink (~160ms every ~4.0 seconds)
+    const blinkCycle = t % 4.0;
+    const blinkAmount = blinkCycle > 3.68 && blinkCycle <= 3.76
+      ? (blinkCycle - 3.68) / 0.08
+      : blinkCycle > 3.76 && blinkCycle < 3.85
+        ? 1 - (blinkCycle - 3.76) / 0.09
+        : 0;
+
     const energy = isSpeaking
-      ? Math.min(1, 0.42 + 0.58 * Math.abs(Math.sin(t * 11.5)))
+      ? Math.min(1, 0.42 + 0.58 * Math.max(syllable, speechWordPulse))
       : micActive
         ? Math.min(1, Math.max(0.18, micLevel))
         : isThinking
@@ -1279,38 +1359,162 @@
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle 3D perspective tilt applied cleanly to the canvas container
-    const yawDeg = Math.max(-22, Math.min(22, (avatarYaw * 32) + Math.sin(t * 1.1) * 3.2));
-    const pitchDeg = Math.max(-14, Math.min(14, (avatarPitch * 26) + Math.cos(t * 0.9) * 1.2));
+    // Subtle 3D perspective tilt + natural speaking head nod
+    const nodX = (isSpeaking && lipSyncOn) ? Math.sin(t * 6.4) * 2.2 + mouthOpen * 1.6 : 0;
+    const nodY = (isSpeaking && lipSyncOn) ? Math.cos(t * 4.1) * 2.4 : 0;
+    const yawDeg = Math.max(-22, Math.min(22, (avatarYaw * 32) + Math.sin(t * 1.1) * 3.0 + nodY));
+    const pitchDeg = Math.max(-14, Math.min(14, (avatarPitch * 26) + Math.cos(t * 0.9) * 1.1 + nodX));
     canvas.style.transform = `perspective(700px) rotateY(${yawDeg.toFixed(1)}deg) rotateX(${(-pitchDeg).toFixed(1)}deg)`;
 
     // Draw the exact transparent user-provided blue bust image centered and crisp
     if (avatarBustImg.complete && avatarBustImg.naturalWidth > 0) {
-      const floatY = Math.sin(t * 1.6) * 3.5 - energy * 2.5;
-      const scalePop = 1 + energy * 0.03;
-      const maxH = h * 0.80 * scalePop;
-      const maxW = w * 0.84 * scalePop;
-      const aspect = avatarBustImg.naturalWidth / avatarBustImg.naturalHeight;
+      const floatY = Math.sin(t * 1.6) * 3.2 - energy * 2.2;
+      const scalePop = 1 + energy * 0.028;
+      const maxH = h * 0.82 * scalePop;
+      const maxW = w * 0.86 * scalePop;
+      const imgW = avatarBustImg.naturalWidth;
+      const imgH = avatarBustImg.naturalHeight;
+      const aspect = imgW / imgH;
       let drawH = maxH;
       let drawW = drawH * aspect;
       if (drawW > maxW) {
         drawW = maxW;
         drawH = drawW / aspect;
       }
-      ctx.drawImage(avatarBustImg, cx - drawW / 2, cy - drawH / 2 + floatY - 4, drawW, drawH);
+      const dstLeft = cx - drawW / 2;
+      const dstTop = cy - drawH / 2 + floatY - 6;
+
+      // 1. Base intact bust image
+      ctx.drawImage(avatarBustImg, dstLeft, dstTop, drawW, drawH);
+
+      // 2. Realistic lower-lip & chin jaw displacement lip-sync (uses bust's own pixels!)
+      if (mouthOpen > 0.015) {
+        const maxDrop = drawH * 0.029 * mouthOpen;
+        const mouthCx = dstLeft + drawW * 0.546;
+        const mouthCy = dstTop + drawH * 0.550;
+        const mouthHalfW = drawW * 0.052;
+        const cavityHalfH = Math.max(1.5, maxDrop * 0.62);
+
+        // Sculpted deep cobalt-blue oral cavity
+        const cavGrad = ctx.createLinearGradient(0, mouthCy - 2, 0, mouthCy + cavityHalfH * 1.5);
+        cavGrad.addColorStop(0, "#040D18");
+        cavGrad.addColorStop(0.55, "#081B2E");
+        cavGrad.addColorStop(1, "#0E2B44");
+        ctx.fillStyle = cavGrad;
+        ctx.beginPath();
+        ctx.moveTo(mouthCx - mouthHalfW, mouthCy + 1);
+        ctx.bezierCurveTo(
+          mouthCx - mouthHalfW * 0.5, mouthCy - maxDrop * 0.12,
+          mouthCx + mouthHalfW * 0.5, mouthCy - maxDrop * 0.12,
+          mouthCx + mouthHalfW, mouthCy + 0.5
+        );
+        ctx.bezierCurveTo(
+          mouthCx + mouthHalfW * 0.55, mouthCy + cavityHalfH * 1.45,
+          mouthCx - mouthHalfW * 0.55, mouthCy + cavityHalfH * 1.45,
+          mouthCx - mouthHalfW, mouthCy + 1
+        );
+        ctx.closePath();
+        ctx.fill();
+
+        // Subtle inner rim highlight just inside upper lip seam
+        const toothGrad = ctx.createLinearGradient(mouthCx - mouthHalfW * 0.6, 0, mouthCx + mouthHalfW * 0.6, 0);
+        toothGrad.addColorStop(0, "transparent");
+        toothGrad.addColorStop(0.5, `rgba(136,194,230,${(0.28 * mouthOpen).toFixed(2)})`);
+        toothGrad.addColorStop(1, "transparent");
+        ctx.strokeStyle = toothGrad;
+        ctx.lineWidth = Math.max(1.2, cavityHalfH * 0.28);
+        ctx.beginPath();
+        ctx.moveTo(mouthCx - mouthHalfW * 0.55, mouthCy + cavityHalfH * 0.26);
+        ctx.lineTo(mouthCx + mouthHalfW * 0.55, mouthCy + cavityHalfH * 0.22);
+        ctx.stroke();
+
+        // Soft elliptical jaw clip moving 12 strips of the bust's own painted lower lip & chin
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(
+          dstLeft + drawW * 0.549,
+          dstTop + drawH * 0.622 + maxDrop * 0.5,
+          drawW * 0.093,
+          drawH * 0.073 + maxDrop * 0.5,
+          0, 0, Math.PI * 2
+        );
+        ctx.clip();
+
+        const strips = 12;
+        const startNormY = 0.551;
+        const endNormY = 0.680;
+        const bandNormH = (endNormY - startNormY) / strips;
+        const sx = imgW * 0.454;
+        const sw = imgW * 0.194;
+        const dx = dstLeft + drawW * 0.454;
+        const dw = drawW * 0.194;
+
+        for (let i = 0; i < strips; i++) {
+          const t0 = i / strips;
+          const falloff = (1 - t0) * (1 - t0 * 0.35);
+          const syNorm = startNormY + bandNormH * i;
+          const sy = imgH * syNorm;
+          const sh = imgH * bandNormH + 1;
+          const dy = dstTop + drawH * syNorm + maxDrop * falloff;
+          const dh = drawH * bandNormH + 1.5;
+          ctx.drawImage(avatarBustImg, sx, sy, sw, sh, dx, dy, dw, dh);
+        }
+        ctx.restore();
+
+        // Soft lip-corner ambient occlusion
+        [[-0.96, 2, 0.015], [0.96, 1.5, 0.013]].forEach(([mul, oy, radN]) => {
+          const px = mouthCx + mouthHalfW * mul;
+          const py = mouthCy + oy;
+          const rad = Math.max(4, drawW * radN);
+          const cornerGrad = ctx.createRadialGradient(px, py, 0, px, py, rad);
+          cornerGrad.addColorStop(0, `rgba(10,30,51,${(0.38 * mouthOpen).toFixed(2)})`);
+          cornerGrad.addColorStop(1, "transparent");
+          ctx.fillStyle = cornerGrad;
+          ctx.beginPath();
+          ctx.arc(px, py, rad, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+
+      // 3. Natural sculpted eyelid blinks matched to the bust's exact blue tones
+      if (blinkAmount > 0.02) {
+        const eyes = [
+          { nx: 0.485, ny: 0.351, rxN: 0.041, ryN: 0.017, color: "29,57,83" },
+          { nx: 0.602, ny: 0.350, rxN: 0.023, ryN: 0.015, color: "33,72,105" }
+        ];
+        eyes.forEach((eye) => {
+          const ecx = dstLeft + drawW * eye.nx;
+          const ecy = dstTop + drawH * eye.ny;
+          const rx = drawW * eye.rxN;
+          const ry = drawH * eye.ryN;
+          const lidH = Math.max(1.5, ry * 2 * blinkAmount);
+          ctx.fillStyle = `rgba(${eye.color},${(0.92 * blinkAmount).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.ellipse(ecx, ecy - ry + lidH / 2, rx, lidH / 2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          if (blinkAmount > 0.5) {
+            ctx.strokeStyle = `rgba(10,29,47,${(0.72 * blinkAmount).toFixed(2)})`;
+            ctx.lineWidth = Math.max(1.1, ry * 0.16);
+            ctx.beginPath();
+            ctx.moveTo(ecx - rx * 0.85, ecy - ry + lidH * 0.92);
+            ctx.lineTo(ecx + rx * 0.85, ecy - ry + lidH * 0.92);
+            ctx.stroke();
+          }
+        });
+      }
     }
 
     // Audio-reactive bar indicator cleanly underneath shoulders
     const bars = 13;
     const span = Math.min(w * 0.50, 190);
     const gap = span / (bars - 1);
-    const baseY = h * 0.90;
+    const baseY = h * 0.92;
     for (let i = 0; i < bars; i++) {
       const norm = (i - (bars - 1) / 2) / ((bars - 1) / 2);
       const weight = 1 - norm * norm * 0.7;
       const wave = Math.abs(Math.sin(t * 11 + i * 0.65));
       const bh = (isSpeaking || micActive || isThinking)
-        ? 3 + 16 * energy * weight * (0.35 + 0.65 * wave)
+        ? 3 + 15 * energy * weight * (0.35 + 0.65 * wave)
         : 2.5 + 1.5 * weight;
       const bx = cx + (i - (bars - 1) / 2) * gap;
       ctx.fillStyle = hexToRgba(accent, 0.35 + energy * 0.6);
@@ -1547,8 +1751,17 @@
     });
     $("voice-rate-slider").value = String(state.voiceRate ?? 1.0);
     $("voice-rate-val").textContent = `${Number(state.voiceRate ?? 1.0).toFixed(2)}x`;
-    $("voice-pitch-slider").value = String(state.voicePitch ?? 1.0);
-    $("voice-pitch-val").textContent = Number(state.voicePitch ?? 1.0).toFixed(2);
+    $("voice-pitch-slider").value = String(state.voicePitch ?? 1.24);
+    $("voice-pitch-val").textContent = Number(state.voicePitch ?? 1.24).toFixed(2);
+    document.querySelectorAll("#voice-profile-grid .voice-card").forEach((c) => {
+      c.classList.toggle("active", c.dataset.voice === (state.voiceProfile || "girl"));
+    });
+    const lsBtn = $("avatar-mode-lipsync");
+    const calmBtn = $("avatar-mode-calm");
+    if (lsBtn && calmBtn) {
+      lsBtn.classList.toggle("active", state.avatarLipSync !== false);
+      calmBtn.classList.toggle("active", state.avatarLipSync === false);
+    }
 
     avatarCanvases.forEach((id) => setupAvatarDrag($(id)));
     startAvatarLoop();
@@ -1631,6 +1844,34 @@
       fr.readAsDataURL(file);
     };
 
+    // 4 Voice Profiles (Girl, Boy, Child, Elder)
+    document.querySelectorAll("#voice-profile-grid .voice-card").forEach((card) => {
+      card.onclick = () => {
+        const key = card.dataset.voice;
+        const profile = VOICE_PROFILES[key] || VOICE_PROFILES.girl;
+        state.voiceProfile = profile.id;
+        state.voiceRate = profile.rate;
+        state.voicePitch = profile.pitch;
+        $("voice-rate-slider").value = String(profile.rate);
+        $("voice-rate-val").textContent = `${profile.rate.toFixed(2)}x`;
+        $("voice-pitch-slider").value = String(profile.pitch);
+        $("voice-pitch-val").textContent = profile.pitch.toFixed(2);
+        document.querySelectorAll("#voice-profile-grid .voice-card").forEach((c) => c.classList.toggle("active", c === card));
+        if (!state.isGuest) persist();
+        speakText(profile.sample);
+      };
+    });
+
+    // 2 Avatar Motion Modes (Mouth Sync / Calm)
+    const setAvatarMode = (lipSync) => {
+      state.avatarLipSync = lipSync;
+      $("avatar-mode-lipsync")?.classList.toggle("active", lipSync);
+      $("avatar-mode-calm")?.classList.toggle("active", !lipSync);
+      if (!state.isGuest) persist();
+    };
+    if ($("avatar-mode-lipsync")) $("avatar-mode-lipsync").onclick = () => setAvatarMode(true);
+    if ($("avatar-mode-calm")) $("avatar-mode-calm").onclick = () => setAvatarMode(false);
+
     $("voice-rate-slider").oninput = (e) => {
       state.voiceRate = parseFloat(e.target.value);
       $("voice-rate-val").textContent = `${state.voiceRate.toFixed(2)}x`;
@@ -1652,9 +1893,9 @@
           title: $("voice-script-title").value.trim() || txt.slice(0, 48),
           prompt: txt,
           output: txt,
-          model: "browser-tts",
+          model: `browser-tts (${state.voiceProfile})`,
           folderId: state.folders[0]?.id || null,
-          tags: ["voice", "tts"],
+          tags: ["voice", "tts", state.voiceProfile],
           category: "Audio",
           latencyMs: 180,
           imageData: null,
@@ -1667,7 +1908,10 @@
     $("voice-stop-btn").onclick = stopAllAudio;
     $("voice-reader-btn").onclick = () => openReader("Voice Script Reader", $("voice-script-input").value);
     $("mic-check-btn").onclick = toggleMicCheck;
-    $("speaker-test-btn").onclick = () => speakText("Aether Studio voice check complete. Speed, pitch, and speakers are working.");
+    $("speaker-test-btn").onclick = () => {
+      const profile = VOICE_PROFILES[state.voiceProfile] || VOICE_PROFILES.girl;
+      speakText(profile.sample);
+    };
 
     $("vault-search").oninput = renderVault;
     $("vault-new-folder-btn").onclick = () => {
