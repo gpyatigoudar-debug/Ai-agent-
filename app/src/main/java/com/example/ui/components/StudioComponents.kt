@@ -24,8 +24,12 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
@@ -46,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +64,9 @@ import com.example.core.ExportShareHelper
 import com.example.data.StudioSettings
 import com.example.data.local.EntryEntity
 import com.example.ui.theme.StudioThemeId
+import java.io.File
+
+val LocalOpenDownload = compositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
 fun StudioTopHeader(
@@ -100,6 +108,19 @@ fun StudioTopHeader(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (trailingAction != null) trailingAction()
+            val openDownload = LocalOpenDownload.current
+            if (openDownload != null) {
+                IconButton(
+                    onClick = openDownload,
+                    modifier = Modifier.testTag("open_download_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "Download and export for PC and mobile",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
             IconButton(
                 onClick = onOpenSettings,
                 modifier = Modifier.testTag("open_settings_button")
@@ -541,6 +562,263 @@ fun ExportFormatSheet(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DownloadExportSheet(
+    entries: List<EntryEntity>,
+    latestImageFile: File?,
+    latestWavFile: File?,
+    isGuest: Boolean,
+    onRequestSignIn: () -> Unit,
+    onShowMessage: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Downloads & Export",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            if (isGuest) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Locked",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Sign in to download saved data",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+                        Text(
+                            text = "Guest mode doesn't save or export chats, images, or voice files. Sign in with Google to save your workspace files directly to Downloads.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                onRequestSignIn()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("download_guest_signin_button")
+                        ) {
+                            Text("Sign in with Google")
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = "SAVE DIRECTLY TO DOWNLOADS (${entries.size})",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                if (entries.isEmpty()) {
+                    Text(
+                        text = "No saved history yet. Generate a chat, image, voice clip, or Q&A first, then tap here to save it to Downloads/AetherStudio.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ExportFormat.entries.take(2).forEach { format ->
+                            OutlinedButton(
+                                onClick = {
+                                    val result = ExportShareHelper.saveTextToDownloads(
+                                        context,
+                                        "aether_studio_export",
+                                        ExportShareHelper.formatBundle(entries, format),
+                                        format
+                                    )
+                                    result.onSuccess { path ->
+                                        onShowMessage("Saved to $path")
+                                    }.onFailure { err ->
+                                        onShowMessage("Download failed: ${err.localizedMessage ?: "Unknown error"}")
+                                    }
+                                    onDismiss()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("download_format_${format.extension}")
+                            ) {
+                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(format.label)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ExportFormat.entries.drop(2).forEach { format ->
+                            OutlinedButton(
+                                onClick = {
+                                    val result = ExportShareHelper.saveTextToDownloads(
+                                        context,
+                                        "aether_studio_export",
+                                        ExportShareHelper.formatBundle(entries, format),
+                                        format
+                                    )
+                                    result.onSuccess { path ->
+                                        onShowMessage("Saved to $path")
+                                    }.onFailure { err ->
+                                        onShowMessage("Download failed: ${err.localizedMessage ?: "Unknown error"}")
+                                    }
+                                    onDismiss()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("download_format_${format.extension}")
+                            ) {
+                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(format.label)
+                            }
+                        }
+                    }
+                }
+
+                if (latestImageFile != null && latestImageFile.exists()) {
+                    Button(
+                        onClick = {
+                            val result = ExportShareHelper.saveExistingFileToDownloads(
+                                context,
+                                latestImageFile,
+                                "image/png",
+                                "aether_image",
+                                "png"
+                            )
+                            result.onSuccess { path ->
+                                onShowMessage("Image saved to $path")
+                            }.onFailure { err ->
+                                onShowMessage("Image download failed: ${err.localizedMessage ?: "Unknown error"}")
+                            }
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("download_latest_image_button")
+                    ) {
+                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Save Latest Image (PNG)")
+                    }
+                }
+
+                if (latestWavFile != null && latestWavFile.exists()) {
+                    OutlinedButton(
+                        onClick = {
+                            val result = ExportShareHelper.saveExistingFileToDownloads(
+                                context,
+                                latestWavFile,
+                                "audio/wav",
+                                "aether_voice",
+                                "wav"
+                            )
+                            result.onSuccess { path ->
+                                onShowMessage("Audio saved to $path")
+                            }.onFailure { err ->
+                                onShowMessage("Audio download failed: ${err.localizedMessage ?: "Unknown error"}")
+                            }
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("download_latest_wav_button")
+                    ) {
+                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Save Latest Voice Clip (WAV)")
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Honest explanation for APK / PC download vs preview link
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Devices,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "App Installer & Preview Link",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                    Text(
+                        text = "This app is a native Android app (it does not have a live web URL). To get the Android APK or download the source ZIP on your PC, use AI Studio's Settings / Export menu or GitHub sync.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

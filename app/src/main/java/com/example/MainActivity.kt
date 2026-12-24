@@ -35,12 +35,17 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -52,8 +57,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,18 +77,26 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.attemptAutoSignIn
 import com.example.core.configureAppCheck
+import com.example.core.findActivity
 import com.example.core.onGoogleSignInClicked
 import com.example.core.signOut
 import com.example.data.ThemePreferences
 import com.example.ui.components.ActivitySparkChart
 import com.example.ui.components.Ai3DAvatar
+import com.example.ui.components.DownloadExportSheet
+import com.example.ui.components.LocalOpenDownload
 import com.example.ui.components.SettingsThemeSheet
 import com.example.ui.components.ShareLinkDialog
 import com.example.ui.components.TextReaderSheet
@@ -229,7 +244,11 @@ private fun AuthenticatedWorkspace(
 ) {
     var activeTab by rememberSaveable { mutableStateOf(StudioTab.CHAT) }
     var showSettings by remember { mutableStateOf(false) }
+    var showDownloadSheet by remember { mutableStateOf(false) }
+    var isFocusFullscreen by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val view = LocalView.current
+    val context = LocalContext.current
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
@@ -238,6 +257,16 @@ private fun AuthenticatedWorkspace(
     val activeReader by viewModel.activeReader.collectAsStateWithLifecycle()
     val readerState by viewModel.readerState.collectAsStateWithLifecycle()
     val voiceCheck by viewModel.voiceCheck.collectAsStateWithLifecycle()
+    val entries by viewModel.entries.collectAsStateWithLifecycle()
+    val lastWav by viewModel.lastExportedWav.collectAsStateWithLifecycle()
+
+    val latestImageFile = remember(entries) {
+        entries.firstOrNull {
+            !it.localMediaPath.isNullOrBlank() &&
+                (it.localMediaPath.endsWith(".png") || it.localMediaPath.endsWith(".jpg")) &&
+                File(it.localMediaPath).exists()
+        }?.localMediaPath?.let { File(it) }
+    }
 
     LaunchedEffect(statusMessage) {
         val msg = statusMessage
@@ -247,13 +276,29 @@ private fun AuthenticatedWorkspace(
         }
     }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+    CompositionLocalProvider(
+        LocalOpenDownload provides { showDownloadSheet = true }
     ) {
-        val useRail = maxWidth >= 600.dp
-        val isDesktop = maxWidth >= 840.dp
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            val useRail = maxWidth >= 600.dp
+            val isDesktop = maxWidth >= 840.dp
+            val hideSystemBars = isDesktop || isFocusFullscreen
+
+            LaunchedEffect(hideSystemBars, view) {
+                val window = context.findActivity()?.window ?: return@LaunchedEffect
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (hideSystemBars) {
+                    controller.hide(WindowInsetsCompat.Type.systemBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                }
+            }
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -288,7 +333,7 @@ private fun AuthenticatedWorkspace(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useRail) {
+                if (useRail && !isFocusFullscreen) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
@@ -306,10 +351,81 @@ private fun AuthenticatedWorkspace(
                                 label = { Text(tab.label) }
                             )
                         }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(
+                            onClick = { showDownloadSheet = true },
+                            modifier = Modifier.testTag("rail_download_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = "Download for PC and mobile",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (isDesktop) {
+                            IconButton(
+                                onClick = { isFocusFullscreen = true },
+                                modifier = Modifier.testTag("rail_fullscreen_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Fullscreen,
+                                    contentDescription = "Enter fullscreen mode",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
                     }
                 }
 
                 Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    if (isFocusFullscreen) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Aether Studio · Fullscreen",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { showDownloadSheet = true },
+                                        modifier = Modifier.testTag("fullscreen_download_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Download,
+                                            contentDescription = "Download for PC and mobile",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { isFocusFullscreen = false },
+                                        modifier = Modifier.testTag("exit_fullscreen_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.FullscreenExit,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Exit Fullscreen")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (isGuest) {
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
@@ -330,7 +446,7 @@ private fun AuthenticatedWorkspace(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                androidx.compose.material3.TextButton(
+                                TextButton(
                                     onClick = onRequestSignIn
                                 ) {
                                     Text("Sign In", style = MaterialTheme.typography.labelMedium)
@@ -368,10 +484,12 @@ private fun AuthenticatedWorkspace(
                 }
 
                 // Desktop / Expanded Supporting Pane: live 3D AI Avatar, Live Chart with image & Text Reader
-                if (isDesktop) {
+                if (isDesktop && !isFocusFullscreen) {
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     DesktopCompanionPane(
                         viewModel = viewModel,
+                        onOpenDownload = { showDownloadSheet = true },
+                        onToggleFullscreen = { isFocusFullscreen = true },
                         modifier = Modifier
                             .width(304.dp)
                             .fillMaxHeight()
@@ -379,6 +497,7 @@ private fun AuthenticatedWorkspace(
                 }
             }
         }
+    }
     }
 
     if (showSettings) {
@@ -428,11 +547,25 @@ private fun AuthenticatedWorkspace(
             onDismiss = { viewModel.dismissTextReader() }
         )
     }
+
+    if (showDownloadSheet) {
+        DownloadExportSheet(
+            entries = entries,
+            latestImageFile = latestImageFile,
+            latestWavFile = lastWav,
+            isGuest = isGuest,
+            onRequestSignIn = onRequestSignIn,
+            onShowMessage = { msg -> viewModel.showStatusMessage(msg) },
+            onDismiss = { showDownloadSheet = false }
+        )
+    }
 }
 
 @Composable
 private fun DesktopCompanionPane(
     viewModel: WorkspaceViewModel,
+    onOpenDownload: () -> Unit,
+    onToggleFullscreen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val entries by viewModel.entries.collectAsStateWithLifecycle()
@@ -469,11 +602,27 @@ private fun DesktopCompanionPane(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "DESKTOP STUDIO",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "DESKTOP STUDIO",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            IconButton(
+                onClick = onToggleFullscreen,
+                modifier = Modifier.testTag("desktop_fullscreen_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Fullscreen,
+                    contentDescription = "Expand fullscreen",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
 
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -487,6 +636,17 @@ private fun DesktopCompanionPane(
                 audioLevel = voiceCheck.normalizedLevel,
                 height = 200.dp
             )
+        }
+
+        Button(
+            onClick = onOpenDownload,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("desktop_download_button")
+        ) {
+            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Download (PC & Mobile)")
         }
 
         OutlinedButton(
