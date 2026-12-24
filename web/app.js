@@ -13,7 +13,9 @@
   const TAB_META = {
     chat: ["Studio Chat", () => `${cap(state.modelMode)} · ${state.persona}`],
     imagine: ["Image & Video Studio", () => state.isGuest ? "Locked in Guest Mode" : `${state.imageModel} · ${state.videoModel}`],
-    voice: ["Voice Studio", () => "3D blue bust avatar · Web Speech TTS · Mic check"],
+    voice: ["Voice Studio", () => "3D blue bust avatar · 4 Voices · Lip-sync"],
+    livecam: ["Live Camera AI", () => "Real-time webcam vision + voice conversation"],
+    builder: ["Builder, Games & Agents", () => "Multi-file AI queue · 3 demo games · Custom AI agents"],
     analyze: ["Folder & File Analysis", () => "Pick files or a folder to analyze with Gemini AI"],
     vault: ["Local Vault", () => state.isGuest ? "Saving disabled in Guest Mode" : `${state.entries.length} saved · ${state.folders.length} folder(s)`],
     insights: ["Live Insights", () => "Live chart with embedded images · Customer Q&A"]
@@ -291,35 +293,344 @@
     return `data:${mime};base64,${inline.data}`;
   }
 
-  // ---------- Video Studio (Veo predictLongRunning) ----------
+  function ratioToFreeDims(ratio) {
+    switch (ratio) {
+      case "16:9": return { w: 768, h: 432 };
+      case "9:16": return { w: 432, h: 768 };
+      case "4:3": return { w: 768, h: 576 };
+      case "3:4": return { w: 576, h: 768 };
+      default: return { w: 768, h: 768 };
+    }
+  }
+
+  function buildPollinationsUrl(prompt, ratio) {
+    const { w, h } = ratioToFreeDims(ratio);
+    const seed = Math.floor(Math.random() * 1_000_000);
+    return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${w}&height=${h}&seed=${seed}&nologo=true`;
+  }
+
+  async function callFreePollinationsImage(prompt, ratio) {
+    if (!navigator.onLine) throw new Error("Offline — reconnect to generate free AI images.");
+    const url = buildPollinationsUrl(prompt, ratio);
+    try {
+      const res = await fetch(url);
+      if (res.status === 429) {
+        throw new Error("Free Pollinations rate limit reached (~1 image every 45 seconds). Wait a moment and try again.");
+      }
+      if (!res.ok) throw new Error(`Free image service returned ${res.status}. Try again in a moment.`);
+      const blob = await res.blob();
+      if (!blob.type.startsWith("image/")) {
+        throw new Error("Free image service returned an unexpected response. Try again shortly.");
+      }
+      const dataUrl = await new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result));
+        fr.onerror = () => reject(new Error("Could not read generated image data."));
+        fr.readAsDataURL(blob);
+      });
+      return { dataUrl, directUrl: url, savedOffline: true };
+    } catch (err) {
+      if (err?.message?.includes("rate limit") || err?.message?.includes("returned")) throw err;
+      // Fallback: let browser load image directly via <img> tag if CORS blocks fetch bytes
+      await new Promise((resolve, reject) => {
+        const probe = new Image();
+        probe.onload = () => resolve();
+        probe.onerror = () => reject(new Error("Free image service is temporarily busy (~1 image / 45s limit). Please try again in a moment."));
+        probe.src = url;
+      });
+      return { dataUrl: url, directUrl: url, savedOffline: false };
+    }
+  }
+
+  let videoSourceDataUrl = null;
+
+  async function loadImageElement(src, allowAnonCors = false) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      if (allowAnonCors && /^https?:\/\//i.test(src)) img.crossOrigin = "anonymous";
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("Could not load scene image."));
+      img.src = src;
+    });
+  }
+
+  async function renderFreeMotionVideo(prompt, ratio, durationSec, motionMode, addCaption, stage, statusP, cancelCheck) {
+    if (typeof MediaRecorder === "undefined") {
+      throw new Error("Your browser does not support video recording. Try Chrome or Edge.");
+    }
+    const dims = ratio === "9:16" ? { w: 540, h: 960 } : ratio === "1:1" ? { w: 720, h: 720 } : { w: 960, h: 540 };
+    let sceneImg = null;
+    let sceneSourceLabel = "gradient backdrop";
+
+    if (videoSourceDataUrl) {
+      statusP.textContent = "Loading your selected photo…";
+      sceneImg = await loadImageElement(videoSourceDataUrl, false);
+      sceneSourceLabel = "your photo";
+    } else if (navigator.onLine) {
+      statusP.textContent = "Generating free AI scene image via Pollinations…";
+      try {
+        const gen = await callFreePollinationsImage(prompt, ratio);
+        sceneImg = await loadImageElement(gen.dataUrl, true);
+        sceneSourceLabel = "free AI scene";
+      } catch (e) {
+        statusP.textContent = `Pollinations busy (${e.message}) — rendering cinematic animated card instead…`;
+        await new Promise((r) => setTimeout(r, 900));
+      }
+    }
+
+    if (cancelCheck()) return null;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = dims.w;
+    canvas.height = dims.h;
+    const ctx = canvas.getContext("2d");
+
+    // Pick best browser-supported MIME type
+    const candidates = [
+      "video/mp4;codecs=avc1",
+      "video/mp4",
+      "video/webm;codecs=vp9",
+      "video/webm;codecs=vp8",
+      "video/webm"
+    ];
+    const mimeType = candidates.find((m) => {
+      try { return MediaRecorder.isTypeSupported(m); } catch { return false; }
+    }) || "video/webm";
+    const ext = mimeType.startsWith("video/mp4") ? "mp4" : "webm";
+
+    const stream = canvas.captureStream(30);
+    const chunks = [];
+    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 2_800_000 });
+    recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+
+    const particles = Array.from({ length: 28 }, (_, i) => ({
+      x: ((i * 73) % 100) / 100,
+      y: ((i * 41) % 100) / 100,
+      r: 2 + (i % 5) * 2.2,
+      vx: ((i % 2 === 0 ? 1 : -1) * (0.008 + (i % 4) * 0.004)),
+      vy: -(0.012 + (i % 5) * 0.005),
+      alpha: 0.14 + (i % 4) * 0.08
+    }));
+
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--primary").trim() || "#22D3EE";
+
+    const donePromise = new Promise((resolve) => {
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: mimeType.split(";")[0] });
+        resolve({ blob, ext, sceneSourceLabel });
+      };
+    });
+
+    recorder.start();
+    const totalMs = Math.max(3, Math.min(15, durationSec)) * 1000;
+    const t0 = performance.now();
+
+    while (!cancelCheck()) {
+      const elapsed = performance.now() - t0;
+      const p = Math.min(1, elapsed / totalMs);
+      const ease = p * p * (3 - 2 * p);
+      statusP.textContent = `Rendering free video (${Math.round(p * 100)}%) from ${sceneSourceLabel}…`;
+
+      ctx.clearRect(0, 0, dims.w, dims.h);
+      if (sceneImg) {
+        const imgAspect = sceneImg.naturalWidth / sceneImg.naturalHeight;
+        const canAspect = dims.w / dims.h;
+        let baseW = dims.w;
+        let baseH = dims.h;
+        if (imgAspect > canAspect) {
+          baseH = dims.h;
+          baseW = baseH * imgAspect;
+        } else {
+          baseW = dims.w;
+          baseH = baseW / imgAspect;
+        }
+
+        let scale = 1.06;
+        let tx = 0;
+        let ty = 0;
+        if (motionMode === "zoom-in") {
+          scale = 1.02 + ease * 0.18;
+        } else if (motionMode === "zoom-out") {
+          scale = 1.20 - ease * 0.18;
+        } else if (motionMode === "pan-right") {
+          scale = 1.18;
+          tx = -dims.w * 0.07 + ease * dims.w * 0.14;
+        } else if (motionMode === "pan-left") {
+          scale = 1.18;
+          tx = dims.w * 0.07 - ease * dims.w * 0.14;
+        } else {
+          scale = 1.08 + Math.sin(p * Math.PI) * 0.10;
+          tx = Math.sin(p * Math.PI * 2) * dims.w * 0.03;
+          ty = Math.cos(p * Math.PI * 2) * dims.h * 0.02;
+        }
+
+        const dw = baseW * scale;
+        const dh = baseH * scale;
+        ctx.drawImage(sceneImg, (dims.w - dw) / 2 + tx, (dims.h - dh) / 2 + ty, dw, dh);
+      } else {
+        const bg = ctx.createLinearGradient(0, 0, dims.w, dims.h);
+        bg.addColorStop(0, "#050B16");
+        bg.addColorStop(0.5, "#0B2440");
+        bg.addColorStop(1, "#09111F");
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, dims.w, dims.h);
+        const orb = ctx.createRadialGradient(
+          dims.w * (0.3 + 0.4 * ease),
+          dims.h * (0.35 + 0.25 * Math.sin(p * Math.PI)),
+          10,
+          dims.w * 0.5,
+          dims.h * 0.5,
+          dims.w * 0.65
+        );
+        orb.addColorStop(0, hexToRgba(accent, 0.35));
+        orb.addColorStop(1, "transparent");
+        ctx.fillStyle = orb;
+        ctx.fillRect(0, 0, dims.w, dims.h);
+      }
+
+      // Soft ambient floating bokeh particles
+      particles.forEach((pt) => {
+        const px = ((pt.x + pt.vx * elapsed * 0.05) % 1 + 1) % 1 * dims.w;
+        const py = ((pt.y + pt.vy * elapsed * 0.05) % 1 + 1) % 1 * dims.h;
+        ctx.fillStyle = `rgba(255,255,255,${pt.alpha})`;
+        ctx.beginPath();
+        ctx.arc(px, py, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Subtle vignette
+      const vig = ctx.createRadialGradient(dims.w / 2, dims.h / 2, dims.w * 0.28, dims.w / 2, dims.h / 2, dims.w * 0.72);
+      vig.addColorStop(0, "transparent");
+      vig.addColorStop(1, "rgba(0,0,0,0.45)");
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, dims.w, dims.h);
+
+      // Subtle cinematic caption overlay
+      if (addCaption && prompt) {
+        const alpha = p < 0.14 ? p / 0.14 : p > 0.86 ? (1 - p) / 0.14 : 1;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+        const grad = ctx.createLinearGradient(0, dims.h * 0.74, 0, dims.h);
+        grad.addColorStop(0, "transparent");
+        grad.addColorStop(1, "rgba(3,7,14,0.82)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, dims.h * 0.74, dims.w, dims.h * 0.26);
+        ctx.fillStyle = "#F8FAFC";
+        ctx.font = `600 ${Math.round(dims.w * 0.032)}px system-ui, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.fillText(prompt.slice(0, 52), dims.w / 2, dims.h - Math.round(dims.h * 0.07));
+        ctx.restore();
+      }
+
+      // Fade in/out edges
+      if (p < 0.06) {
+        ctx.fillStyle = `rgba(0,0,0,${(1 - p / 0.06).toFixed(2)})`;
+        ctx.fillRect(0, 0, dims.w, dims.h);
+      } else if (p > 0.94) {
+        ctx.fillStyle = `rgba(0,0,0,${((p - 0.94) / 0.06).toFixed(2)})`;
+        ctx.fillRect(0, 0, dims.w, dims.h);
+      }
+
+      if (elapsed >= totalMs) break;
+      await new Promise((r) => setTimeout(r, 33));
+    }
+
+    recorder.stop();
+    if (cancelCheck()) return null;
+    return await donePromise;
+  }
+
+  // ---------- Video Studio (Free Motion Video + Optional Paid Veo) ----------
   async function handleGenerateVideo() {
     if (state.isGuest) { showToast("Sign in required to create videos."); return; }
-    if (!navigator.onLine) { showToast("Offline — reconnect to generate videos."); return; }
-    if (!state.apiKey.trim()) { showToast("Enter your Gemini API key in Themes & Settings."); return; }
     const prompt = $("video-prompt").value.trim();
     if (!prompt) { showToast("Describe your video scene first."); return; }
 
+    const provider = $("video-provider")?.value || "free";
     const ratio = $("video-ratio").value;
-    const resolution = $("video-resolution").value;
-    const rawModel = (state.videoModel || "veo-3.1-generate-preview").trim().replace(/^models\//, "");
-    const apiKey = state.apiKey.trim();
-    const baseUrl = "https://generativelanguage.googleapis.com/v1beta";
+    const durationSec = parseInt($("video-duration")?.value || "8", 10);
+    const motionMode = $("video-motion")?.value || "zoom-in";
+    const addCaption = $("video-caption-check") ? $("video-caption-check").checked : true;
+    const resolution = $("video-resolution")?.value || "720p";
 
     const btn = $("video-generate-btn");
     const cancelBtn = $("video-cancel-btn");
     const stage = $("video-output");
     videoCancelled = false;
     btn.disabled = true;
-    btn.textContent = "Starting Veo…";
     cancelBtn.classList.remove("hidden");
     stage.textContent = "";
     const statusP = document.createElement("p");
     statusP.className = "muted-center";
-    statusP.textContent = `Sending request to ${rawModel} (${ratio}, ${resolution})…`;
     stage.appendChild(statusP);
 
     const start = performance.now();
     try {
+      if (provider === "free") {
+        btn.textContent = "Rendering Free Video…";
+        const result = await renderFreeMotionVideo(
+          prompt, ratio, durationSec, motionMode, addCaption, stage, statusP, () => videoCancelled
+        );
+        if (!result) {
+          statusP.textContent = "Video creation cancelled.";
+          return;
+        }
+        const objUrl = URL.createObjectURL(result.blob);
+        stage.textContent = "";
+        const vid = document.createElement("video");
+        vid.src = objUrl;
+        vid.controls = true;
+        vid.autoplay = true;
+        vid.loop = true;
+        vid.playsInline = true;
+        const capEl = document.createElement("p");
+        capEl.className = "helper-text";
+        capEl.textContent = `${prompt} (${durationSec}s · ${motionMode} · ${result.ext.toUpperCase()} from ${result.sceneSourceLabel})`;
+        const dlBtn = document.createElement("button");
+        dlBtn.type = "button";
+        dlBtn.className = "btn btn-primary btn-sm";
+        dlBtn.textContent = `Download ${result.ext.toUpperCase()} Directly`;
+        dlBtn.onclick = () => {
+          const a = document.createElement("a");
+          a.href = objUrl;
+          a.download = `${slug(prompt)}.${result.ext}`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          showToast(`Saved ${result.ext.toUpperCase()} video directly to your device!`);
+        };
+        stage.append(vid, capEl, dlBtn);
+
+        state.entries.unshift({
+          id: uid("vid"),
+          type: "VIDEO",
+          title: prompt.slice(0, 56),
+          prompt,
+          output: `Created free ${durationSec}s ${ratio} ${result.ext.toUpperCase()} motion video (${motionMode}).`,
+          model: "free-motion-canvas",
+          folderId: state.folders[0]?.id || null,
+          tags: [ratio, `${durationSec}s`, "free-video"],
+          category: "Videos",
+          latencyMs: Math.round(performance.now() - start),
+          imageData: null,
+          ts: Date.now()
+        });
+        persist();
+        renderInsights();
+        renderMiniCompanion();
+        showToast("Free video ready! Click Download to save to your device.");
+        return;
+      }
+
+      if (!navigator.onLine) throw new Error("Offline — reconnect to use Gemini/Veo paid video.");
+      if (!state.apiKey.trim()) throw new Error("Enter your billed Gemini API key in Themes & Settings.");
+      const rawModel = (state.videoModel || "veo-3.1-generate-preview").trim().replace(/^models\//, "");
+      const apiKey = state.apiKey.trim();
+      const baseUrl = "https://generativelanguage.googleapis.com/v1beta";
+
+      btn.textContent = "Starting Paid API…";
+      statusP.textContent = `Sending request to ${rawModel} (${ratio}, ${resolution})…`;
+
       const startRes = await fetch(`${baseUrl}/models/${encodeURIComponent(rawModel)}:predictLongRunning`, {
         method: "POST",
         headers: {
@@ -334,7 +645,7 @@
       const startData = await startRes.json().catch(() => ({}));
       if (!startRes.ok) throw new Error(startData?.error?.message || `Video API error (${startRes.status})`);
       const opName = startData?.name;
-      if (!opName) throw new Error("No operation name returned by Veo video model.");
+      if (!opName) throw new Error("No operation name returned by video model.");
 
       btn.textContent = "Rendering…";
       let videoUri = null;
@@ -420,7 +731,7 @@
       showToast(err.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Create Video with Veo";
+      btn.textContent = ($("video-provider")?.value || "free") === "free" ? "Create Free Video" : "Create Video (Paid API)";
       cancelBtn.classList.add("hidden");
     }
   }
@@ -746,7 +1057,8 @@
 
   async function handleGenerateImage() {
     const prompt = $("imagine-prompt").value.trim();
-    if (!prompt) return;
+    if (!prompt) { showToast("Describe your visual first."); return; }
+    const provider = $("imagine-provider")?.value || "free";
     const ratio = $("imagine-ratio").value;
     const size = $("imagine-size").value;
     const btn = $("imagine-generate-btn");
@@ -756,32 +1068,43 @@
     stage.textContent = "";
     const msg = document.createElement("p");
     msg.className = "muted-center";
-    msg.textContent = `Rendering ${ratio} ${size} image with ${state.imageModel}…`;
+    msg.textContent = provider === "free"
+      ? `Creating free ${ratio} AI image via Pollinations (no API key)…`
+      : `Rendering ${ratio} ${size} image with ${state.imageModel}…`;
     stage.appendChild(msg);
     const start = performance.now();
     try {
-      const dataUrl = await callGeminiImage(prompt, ratio, size);
+      let dataUrl = "";
+      let modelUsed = "";
+      if (provider === "free") {
+        const res = await callFreePollinationsImage(prompt, ratio);
+        dataUrl = res.dataUrl;
+        modelUsed = "pollinations-free";
+      } else {
+        dataUrl = await callGeminiImage(prompt, ratio, size);
+        modelUsed = state.imageModel;
+      }
       const entry = {
         id: uid("img"),
         type: "IMAGE",
         title: prompt.slice(0, 56),
         prompt,
-        output: `Generated ${ratio} image.`,
-        model: state.imageModel,
+        output: `Generated ${ratio} image (${provider === "free" ? "Free AI" : modelUsed}).`,
+        model: modelUsed,
         folderId: state.folders[0]?.id || null,
-        tags: [ratio, "image"],
+        tags: [ratio, provider === "free" ? "free" : "gemini", "image"],
         category: "Visuals",
         latencyMs: Math.round(performance.now() - start),
         imageData: dataUrl,
         ts: Date.now()
       };
       state.entries.unshift(entry);
-      persist();
+      if (!state.isGuest) persist();
       showImageInStage(entry);
       renderGallery();
       renderInsights();
       renderMiniCompanion();
-      showToast("Image ready & pinned to Live Chart.");
+      showToast("Image ready & pinned to Live Chart!");
     } catch (err) {
       stage.textContent = "";
       const eEl = document.createElement("p");
@@ -791,7 +1114,9 @@
       showToast(err.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Create Image with Gemini";
+      btn.textContent = ($("imagine-provider")?.value || "free") === "free"
+        ? "Create Free AI Image"
+        : "Create Image with Gemini";
     }
   }
 
@@ -1636,6 +1961,7 @@
     Promise.all([
       fetch("./styles.css").then((r) => r.text()),
       fetch("./app.js").then((r) => r.text()),
+      fetch("./studio_pro.js").then((r) => r.text()).catch(() => ""),
       fetch("./icon.svg").then((r) => r.text()).catch(() => ""),
       fetch("./avatar_bust.png").then((r) => r.blob()).then((b) => new Promise((res) => {
         const fr = new FileReader();
@@ -1643,11 +1969,12 @@
         fr.readAsDataURL(b);
       })).catch(() => "")
     ])
-      .then(([css, js, svg, bustDataUrl]) => {
+      .then(([css, js, proJs, svg, bustDataUrl]) => {
         const clone = document.documentElement.cloneNode(true);
         clone.querySelector('link[href="./styles.css"]')?.remove();
         clone.querySelector('link[href="./manifest.json"]')?.remove();
         clone.querySelector('script[src="./app.js"]')?.remove();
+        clone.querySelector('script[src="./studio_pro.js"]')?.remove();
         clone.querySelector("#auth-gate")?.classList.remove("hidden");
         clone.querySelector("#app-shell")?.classList.add("hidden");
         clone.querySelector("#reader-modal")?.classList.add("hidden");
@@ -1672,6 +1999,12 @@
         const scriptEl = document.createElement("script");
         scriptEl.textContent = js;
         clone.querySelector("body")?.appendChild(scriptEl);
+
+        if (proJs) {
+          const proEl = document.createElement("script");
+          proEl.textContent = proJs;
+          clone.querySelector("body")?.appendChild(proEl);
+        }
 
         downloadText("<!DOCTYPE html>\n" + clone.outerHTML, "AetherStudio_Website.html", "text/html;charset=utf-8");
         showToast("Saved AetherStudio_Website.html directly to your device Downloads!");
@@ -1998,7 +2331,7 @@
     bindClick("header-fullscreen-btn", toggleFullscreen);
     bindClick("companion-fullscreen-btn", toggleFullscreen);
 
-    // Imagine Image/Video mode toggle & Veo controls
+    // Imagine Image/Video mode toggle & Free/Paid provider controls
     document.querySelectorAll("[data-media-mode]").forEach((b) => {
       b.onclick = () => {
         const mode = b.dataset.mediaMode;
@@ -2007,6 +2340,46 @@
         $("imagine-video-panel")?.classList.toggle("hidden", mode !== "video");
       };
     });
+    const imgProv = $("imagine-provider");
+    if (imgProv) {
+      imgProv.onchange = () => {
+        const isFree = imgProv.value === "free";
+        if ($("imagine-generate-btn")) $("imagine-generate-btn").textContent = isFree ? "Create Free AI Image" : "Create Image with Gemini";
+        if ($("imagine-helper-text")) {
+          $("imagine-helper-text").textContent = isFree
+            ? "100% free — no API key or card needed. Pollinations' free tier allows roughly 1 image every ~45 seconds per IP."
+            : "Uses your Gemini API key and image model (gemini-nano-banana-2.1). Requires billing enabled in Google AI Studio.";
+        }
+      };
+    }
+    const vidProv = $("video-provider");
+    if (vidProv) {
+      vidProv.onchange = () => {
+        const isFree = vidProv.value === "free";
+        $("video-motion-group")?.classList.toggle("hidden", !isFree);
+        $("video-free-extras")?.classList.toggle("hidden", !isFree);
+        $("video-res-group")?.classList.toggle("hidden", isFree);
+        if ($("video-generate-btn")) $("video-generate-btn").textContent = isFree ? "Create Free Video" : "Create Video (Paid API)";
+        if ($("video-helper-text")) {
+          $("video-helper-text").textContent = isFree
+            ? "Unlimited & 100% free in your browser — turns a free AI scene (or your own photo) into a smooth animated video with camera motion and glowing bokeh particles."
+            : "Uses your billed Gemini API key. Google shut down veo-3.1-generate-preview on Oct 22, 2026 — paid cloud video now requires billing enabled.";
+        }
+      };
+    }
+    const vidSrcInput = $("video-source-input");
+    if (vidSrcInput) {
+      vidSrcInput.onchange = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const fr = new FileReader();
+        fr.onload = () => {
+          videoSourceDataUrl = String(fr.result);
+          if ($("video-source-label")) $("video-source-label").textContent = `Using photo: ${file.name}`;
+        };
+        fr.readAsDataURL(file);
+      };
+    }
     bindClick("video-generate-btn", handleGenerateVideo);
     bindClick("video-cancel-btn", () => { videoCancelled = true; });
 
@@ -2056,6 +2429,23 @@
       returnToGate();
     };
   }
+
+  window.AetherBridge = {
+    getApiKey: () => (state.apiKey || "").trim(),
+    getTextModel: () => (state.textModel || "gemini-3.5-flash-lite").trim().replace(/^models\//, ""),
+    getVoiceProfile: () => state.voiceProfile || "girl",
+    setVoiceProfile: (id) => {
+      if (VOICE_PROFILES[id]) {
+        state.voiceProfile = id;
+        state.voiceRate = VOICE_PROFILES[id].rate;
+        state.voicePitch = VOICE_PROFILES[id].pitch;
+      }
+    },
+    speak: (text, onEnd) => speakText(text, onEnd),
+    toast: (msg) => showToast(msg),
+    download: (content, filename, mime) => downloadText(content, filename, mime),
+    switchTab: (tab) => switchTab(tab)
+  };
 
   document.addEventListener("DOMContentLoaded", init);
 })();

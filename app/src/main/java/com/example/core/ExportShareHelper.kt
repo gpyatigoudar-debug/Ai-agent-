@@ -124,6 +124,9 @@ object ExportShareHelper {
         val html = context.assets.open("index.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
         val css = context.assets.open("styles.css").bufferedReader(Charsets.UTF_8).use { it.readText() }
         val js = context.assets.open("app.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val proJs = runCatching {
+            context.assets.open("studio_pro.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("")
         val svg = runCatching {
             context.assets.open("icon.svg").bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.getOrDefault("")
@@ -143,6 +146,7 @@ object ExportShareHelper {
             .replace("""<link rel="manifest" href="./manifest.json" />""", "")
             .replace("""<link rel="manifest" href="./manifest.json">""", "")
             .replace("""<script src="./app.js"></script>""", "<script>\n$jsWithAvatar\n</script>")
+            .replace("""<script src="./studio_pro.js"></script>""", if (proJs.isNotBlank()) "<script>\n$proJs\n</script>" else "")
 
         if (svg.isNotBlank()) {
             val encoded = android.util.Base64.encodeToString(
