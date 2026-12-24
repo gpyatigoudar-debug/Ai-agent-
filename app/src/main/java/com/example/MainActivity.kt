@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -47,10 +51,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -79,6 +79,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -87,6 +89,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.core.ExportShareHelper
 import com.example.core.attemptAutoSignIn
 import com.example.core.configureAppCheck
 import com.example.core.findActivity
@@ -300,162 +303,111 @@ private fun AuthenticatedWorkspace(
                 }
             }
 
+        val directDownloadWebsite: () -> Unit = {
+            val result = ExportShareHelper.saveWebsiteHtmlToDownloads(context)
+            result.onSuccess { path ->
+                viewModel.showStatusMessage("Saved directly to $path")
+            }.onFailure { err ->
+                viewModel.showStatusMessage("Download failed: ${err.localizedMessage ?: "Unknown error"}")
+            }
+        }
+
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            bottomBar = {
-                if (!useRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        windowInsets = WindowInsets.navigationBars
-                    ) {
-                        StudioTab.entries.forEach { tab ->
-                            val selected = activeTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { activeTab = tab },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = { Text(tab.label) }
-                            )
-                        }
-                    }
-                }
-            }
+            snackbarHost = { SnackbarHost(snackbarHostState) }
         ) { innerPadding ->
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useRail && !isFocusFullscreen) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                if (isFocusFullscreen) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        StudioTab.entries.forEach { tab ->
-                            val selected = activeTab == tab
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { activeTab = tab },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = { Text(tab.label) }
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        IconButton(
-                            onClick = { showDownloadSheet = true },
-                            modifier = Modifier.testTag("rail_download_button")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = "Download for PC and mobile",
-                                tint = MaterialTheme.colorScheme.primary
+                            Text(
+                                text = "Aether Studio · Fullscreen",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        }
-                        if (isDesktop) {
-                            IconButton(
-                                onClick = { isFocusFullscreen = true },
-                                modifier = Modifier.testTag("rail_fullscreen_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Fullscreen,
-                                    contentDescription = "Enter fullscreen mode",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = directDownloadWebsite,
+                                    modifier = Modifier.testTag("fullscreen_download_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Download")
+                                }
+                                TextButton(
+                                    onClick = { isFocusFullscreen = false },
+                                    modifier = Modifier.testTag("exit_fullscreen_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FullscreenExit,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Exit Fullscreen")
+                                }
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
+                    }
+                } else {
+                    WebsiteTopNavBar(
+                        activeTab = activeTab,
+                        isDesktop = isDesktop,
+                        onSelectTab = { activeTab = it },
+                        onDirectDownload = directDownloadWebsite,
+                        onToggleFullscreen = { isFocusFullscreen = true }
+                    )
+                }
+
+                if (isGuest) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Guest Mode · No saving · Images & videos locked",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onRequestSignIn) {
+                                Text("Sign In", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
                 }
 
-                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    if (isFocusFullscreen) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Aether Studio · Fullscreen",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = { showDownloadSheet = true },
-                                        modifier = Modifier.testTag("fullscreen_download_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Download,
-                                            contentDescription = "Download for PC and mobile",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    TextButton(
-                                        onClick = { isFocusFullscreen = false },
-                                        modifier = Modifier.testTag("exit_fullscreen_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.FullscreenExit,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Exit Fullscreen")
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (isGuest) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Guest Mode · No saving · Images & videos locked",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(
-                                    onClick = onRequestSignIn
-                                ) {
-                                    Text("Sign In", style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-                    }
-
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         when (activeTab) {
                             StudioTab.CHAT -> ChatScreen(
                                 viewModel = viewModel,
@@ -481,19 +433,20 @@ private fun AuthenticatedWorkspace(
                             )
                         }
                     }
-                }
 
-                // Desktop / Expanded Supporting Pane: live 3D AI Avatar, Live Chart with image & Text Reader
-                if (isDesktop && !isFocusFullscreen) {
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    DesktopCompanionPane(
-                        viewModel = viewModel,
-                        onOpenDownload = { showDownloadSheet = true },
-                        onToggleFullscreen = { isFocusFullscreen = true },
-                        modifier = Modifier
-                            .width(304.dp)
-                            .fillMaxHeight()
-                    )
+                    // Desktop / Expanded Supporting Pane: live 3D AI Avatar, Live Chart & direct Download
+                    if (isDesktop && !isFocusFullscreen) {
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        DesktopCompanionPane(
+                            viewModel = viewModel,
+                            onDirectDownload = directDownloadWebsite,
+                            onOpenExports = { showDownloadSheet = true },
+                            onToggleFullscreen = { isFocusFullscreen = true },
+                            modifier = Modifier
+                                .width(304.dp)
+                                .fillMaxHeight()
+                        )
+                    }
                 }
             }
         }
@@ -562,9 +515,162 @@ private fun AuthenticatedWorkspace(
 }
 
 @Composable
+private fun WebsiteTopNavBar(
+    activeTab: StudioTab,
+    isDesktop: Boolean,
+    onSelectTab: (StudioTab) -> Unit,
+    onDirectDownload: () -> Unit,
+    onToggleFullscreen: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_aether_mark),
+                        contentDescription = "Aether Studio logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                    Text(
+                        text = "Aether Studio",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (isDesktop) {
+                    WebsiteNavPillRow(
+                        activeTab = activeTab,
+                        onSelectTab = onSelectTab,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Button(
+                        onClick = onDirectDownload,
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("top_direct_download_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Download")
+                    }
+                    if (isDesktop) {
+                        IconButton(
+                            onClick = onToggleFullscreen,
+                            modifier = Modifier.testTag("top_fullscreen_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fullscreen,
+                                contentDescription = "Enter fullscreen mode",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!isDesktop) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                WebsiteNavPillRow(
+                    activeTab = activeTab,
+                    onSelectTab = onSelectTab,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
+}
+
+@Composable
+private fun WebsiteNavPillRow(
+    activeTab: StudioTab,
+    onSelectTab: (StudioTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        StudioTab.entries.forEach { tab ->
+            val selected = activeTab == tab
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable { onSelectTab(tab) }
+                    .testTag("web_nav_${tab.name.lowercase()}")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                        contentDescription = null,
+                        tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DesktopCompanionPane(
     viewModel: WorkspaceViewModel,
-    onOpenDownload: () -> Unit,
+    onDirectDownload: () -> Unit,
+    onOpenExports: () -> Unit,
     onToggleFullscreen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -639,14 +745,23 @@ private fun DesktopCompanionPane(
         }
 
         Button(
-            onClick = onOpenDownload,
+            onClick = onDirectDownload,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("desktop_direct_download_button")
+        ) {
+            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Download Website Directly")
+        }
+
+        OutlinedButton(
+            onClick = onOpenExports,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("desktop_download_button")
         ) {
-            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Download (PC & Mobile)")
+            Text("Export Saved Files")
         }
 
         OutlinedButton(

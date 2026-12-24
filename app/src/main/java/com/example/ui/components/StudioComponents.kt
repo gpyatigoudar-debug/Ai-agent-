@@ -611,6 +611,47 @@ fun DownloadExportSheet(
                 )
             }
 
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Standalone Website (.html)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Saves the full Aether Studio HTML/CSS/JS website directly into Downloads/AetherStudio/ so you can open it offline on any phone or PC browser.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            val result = ExportShareHelper.saveWebsiteHtmlToDownloads(context)
+                            result.onSuccess { path ->
+                                onShowMessage("Website saved directly to $path")
+                            }.onFailure { err ->
+                                onShowMessage("Download failed: ${err.localizedMessage ?: "Unknown error"}")
+                            }
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("download_website_html_button")
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Download Website Now")
+                    }
+                }
+            }
+
             if (isGuest) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),

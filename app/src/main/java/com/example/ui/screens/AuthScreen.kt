@@ -23,15 +23,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OfflinePin
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,11 +48,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.ExportShareHelper
 import com.example.core.GoogleSignInButton
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -58,6 +64,8 @@ fun AuthScreen(
     onContinueAsGuest: () -> Unit = {}
 ) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var downloadStatus by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     val bg = MaterialTheme.colorScheme.background
 
     Box(
@@ -178,7 +186,41 @@ fun AuthScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
-                        if (errorMessage != null) {
+                        TextButton(
+                            onClick = {
+                                val res = ExportShareHelper.saveWebsiteHtmlToDownloads(context)
+                                res.onSuccess { path ->
+                                    errorMessage = null
+                                    downloadStatus = "Saved directly to $path"
+                                }.onFailure { err ->
+                                    downloadStatus = null
+                                    errorMessage = "Download failed: ${err.localizedMessage ?: "Unknown error"}"
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("auth_direct_download_website_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Download Website Directly (.html)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (downloadStatus != null) {
+                            Text(
+                                text = downloadStatus ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else if (errorMessage != null) {
                             Text(
                                 text = errorMessage ?: "",
                                 style = MaterialTheme.typography.bodySmall,

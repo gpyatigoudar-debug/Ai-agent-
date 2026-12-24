@@ -116,6 +116,42 @@ object ExportShareHelper {
         )
     }
 
+    /**
+     * Combines the bundled web/ HTML, CSS, JS, and SVG icon into a single self-contained
+     * website file and writes it directly into Downloads/AetherStudio/ with zero extra steps.
+     */
+    fun saveWebsiteHtmlToDownloads(context: Context): Result<String> = runCatching {
+        val html = context.assets.open("index.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val css = context.assets.open("styles.css").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val js = context.assets.open("app.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val svg = runCatching {
+            context.assets.open("icon.svg").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("")
+
+        var combined = html
+            .replace("""<link rel="stylesheet" href="./styles.css" />""", "<style>\n$css\n</style>")
+            .replace("""<link rel="stylesheet" href="./styles.css">""", "<style>\n$css\n</style>")
+            .replace("""<link rel="manifest" href="./manifest.json" />""", "")
+            .replace("""<link rel="manifest" href="./manifest.json">""", "")
+            .replace("""<script src="./app.js"></script>""", "<script>\n$js\n</script>")
+
+        if (svg.isNotBlank()) {
+            val encoded = android.util.Base64.encodeToString(
+                svg.toByteArray(Charsets.UTF_8),
+                android.util.Base64.NO_WRAP
+            )
+            combined = combined.replace("./icon.svg", "data:image/svg+xml;base64,$encoded")
+        }
+
+        val fileName = safeFileName("AetherStudio_Website", "html")
+        saveBytesToDownloads(
+            context = context,
+            fileName = fileName,
+            mimeType = "text/html",
+            bytes = combined.toByteArray(Charsets.UTF_8)
+        ).getOrThrow()
+    }
+
     private fun saveBytesToDownloads(
         context: Context,
         fileName: String,

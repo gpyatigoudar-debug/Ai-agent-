@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="obsidian-cyan">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#22D3EE" />
+  <meta name="description" content="Aether Studio — modern dark-mode AI website app with 3D talking avatar, Live Text Reader, Voice Demo Check, Vault, Live Insights chart, and one-tap device downloads." />
+  <title>Aether Studio — Website App</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Landing / Workspace Entry Gate (Modern Website Hero) -->
+  <div id="auth-gate" class="auth-gate" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <div class="auth-shell">
+      <div class="landing-hero">
+        <div class="brand-row">
+          <img src="./icon.svg" alt="Aether Studio" class="brand-logo" />
+          <span class="brand-kicker">AETHER STUDIO · WEB PLATFORM</span>
+        </div>
+        <h1 id="auth-title" class="auth-title">Modern AI workspace,<br />built like a website.</h1>
+        <p class="auth-subtitle">
+          A fast dark-mode web app for PC and phones featuring Gemini chat, Image Studio, an interactive 3D talking avatar, Live Text Reader, offline Vault, and real-time insight charts.
+        </p>
+        <div class="chip-row">
+          <span class="pill-chip">Website Layout</span>
+          <span class="pill-chip">Direct Device Download</span>
+          <span class="pill-chip">3D Talking Avatar</span>
+          <span class="pill-chip">Live Text Reader</span>
+          <span class="pill-chip">5 Dark Themes</span>
+          <span class="pill-chip">Offline Vault</span>
+        </div>
+        <button id="landing-download-btn" class="btn btn-primary btn-lg" type="button">
+          ⬇ Download Website Directly to Device
+        </button>
+      </div>
+
+      <div class="auth-card">
+        <h2 class="auth-card-title">Open Workspace</h2>
+        <label class="field-label" for="auth-name-input">Workspace profile name (saved locally on this device)</label>
+        <input id="auth-name-input" type="text" class="text-input" placeholder="e.g. Alex Studio" maxlength="40" />
+        <button id="btn-enter-workspace" class="btn btn-primary btn-block" type="button">
+          Launch Full Website Workspace
+        </button>
+        <button id="btn-enter-guest" class="btn btn-outline btn-block" type="button">
+          Continue as Guest (No Saving)
+        </button>
+        <p class="helper-text">
+          Guest mode gives instant access to AI chat, voice check, 3D avatar, and Live Text Reader without saving data. Image creation, Vault saving, and data exports require a workspace profile.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Website Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Guest Status Strip -->
+    <div id="guest-banner" class="guest-banner hidden">
+      <span>Guest Mode · Session-only · Saving, Images &amp; data exports locked</span>
+      <button id="guest-banner-signin" class="btn-link" type="button">Unlock Workspace</button>
+    </div>
+
+    <!-- Sticky Website Top Navigation Bar -->
+    <header class="site-navbar">
+      <div class="navbar-inner">
+        <div class="navbar-brand">
+          <img src="./icon.svg" alt="Aether Studio" class="nav-logo" />
+          <div class="brand-text">
+            <span class="brand-name">Aether Studio</span>
+            <span id="network-pill" class="status-pill live">LIVE</span>
+          </div>
+        </div>
+
+        <nav class="site-nav-links" aria-label="Website navigation">
+          <button class="nav-item active" data-tab="chat" type="button">Chat</button>
+          <button class="nav-item" data-tab="imagine" type="button">Imagine</button>
+          <button class="nav-item" data-tab="voice" type="button">Voice</button>
+          <button class="nav-item" data-tab="vault" type="button">Vault</button>
+          <button class="nav-item" data-tab="insights" type="button">Insights</button>
+        </nav>
+
+        <div class="navbar-actions">
+          <button id="header-direct-download-btn" class="btn btn-primary btn-sm" type="button" title="Download website file directly to your device">
+            ⬇ Download
+          </button>
+          <button id="header-export-btn" class="icon-btn" type="button" title="Export saved data & install app" aria-label="Export saved data">⤓</button>
+          <button id="header-reader-btn" class="icon-btn" type="button" title="Live Text Reader" aria-label="Open Live Text Reader">📖</button>
+          <button id="header-fullscreen-btn" class="icon-btn desktop-only" type="button" title="Toggle Fullscreen" aria-label="Toggle fullscreen">⛶</button>
+          <button id="header-settings-btn" class="icon-btn" type="button" title="Themes & Settings" aria-label="Open themes and settings">🎨</button>
+        </div>
+      </div>
+
+      <!-- Compact Scrollable Website Sub-Bar on Narrow Screens -->
+      <nav class="mobile-web-nav" aria-label="Mobile website navigation">
+        <button class="nav-item active" data-tab="chat" type="button">Chat</button>
+        <button class="nav-item" data-tab="imagine" type="button">Imagine</button>
+        <button class="nav-item" data-tab="voice" type="button">Voice</button>
+        <button class="nav-item" data-tab="vault" type="button">Vault</button>
+        <button class="nav-item" data-tab="insights" type="button">Insights</button>
+      </nav>
+    </header>
+
+    <!-- Page Banner Bar -->
+    <div class="page-hero-strip">
+      <div class="container-wide page-hero-inner">
+        <div>
+          <h2 id="page-title" class="page-title">Studio Chat</h2>
+          <p id="page-subtitle" class="page-subtitle">Balanced · General Assistant</p>
+        </div>
+        <div class="hero-quick-actions">
+          <button id="header-install-btn" class="btn btn-outline btn-sm" type="button">Install App</button>
+          <button id="strip-download-btn" class="btn btn-tonal btn-sm" type="button">Save .HTML to Device</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Centered Website Main Grid -->
+    <div class="container-wide workspace-grid">
+      <main class="workspace-main">
+        <!-- CHAT VIEW -->
+        <section id="tab-chat" class="tab-view active" aria-label="Studio Chat">
+          <div class="panel-card chat-panel">
+            <div class="chip-strip">
+              <button class="filter-chip" data-mode="fast" type="button">Fast</button>
+              <button class="filter-chip active" data-mode="balanced" type="button">Balanced</button>
+              <button class="filter-chip" data-mode="deep" type="button">Deep Thinking</button>
+              <select id="persona-select" class="compact-select" aria-label="Assistant persona">
+                <option value="General Assistant">General Assistant</option>
+                <option value="Code Architect">Code Architect</option>
+                <option value="Creative Writer">Creative Writer</option>
+                <option value="Support Specialist">Support Specialist</option>
+              </select>
+              <button id="chat-clear-btn" class="btn btn-ghost btn-sm" type="button">Clear</button>
+            </div>
+            <div id="chat-messages" class="chat-messages"></div>
+            <form id="chat-form" class="composer-bar">
+              <button id="chat-mic-btn" class="icon-btn" type="button" title="Voice dictation" aria-label="Voice dictation">🎤</button>
+              <textarea id="chat-input" class="composer-input" rows="1" placeholder="Ask anything… (Enter to send, Shift+Enter for new line)"></textarea>
+              <button id="chat-send-btn" class="btn btn-primary send-btn" type="submit" aria-label="Send message">Send</button>
+            </form>
+          </div>
+        </section>
+
+        <!-- IMAGINE VIEW -->
+        <section id="tab-imagine" class="tab-view" aria-label="Image Studio">
+          <div id="imagine-lock" class="lock-card hidden">
+            <div class="lock-icon">🔒</div>
+            <h3>Sign in to create images &amp; videos</h3>
+            <p>Guest mode supports AI Chat, Live Text Reader, and Voice without saving data. Open a workspace profile to generate images and save them to your Vault.</p>
+            <button class="btn btn-primary unlock-trigger" type="button">Unlock Full Workspace</button>
+          </div>
+          <div id="imagine-content" class="scroll-panel">
+            <div class="panel-card">
+              <label class="field-label" for="imagine-prompt">Describe your visual</label>
+              <textarea id="imagine-prompt" class="text-input" rows="3" placeholder="Minimalist obsidian studio desk with glowing cyan prism lamp, architectural lighting"></textarea>
+              <div class="control-row">
+                <div class="control-group">
+                  <span class="field-label">Aspect Ratio</span>
+                  <select id="imagine-ratio" class="compact-select">
+                    <option value="1:1">1:1</option>
+                    <option value="16:9">16:9</option>
+                    <option value="9:16">9:16</option>
+                    <option value="4:3">4:3</option>
+                    <option value="3:4">3:4</option>
+                  </select>
+                </div>
+                <div class="control-group">
+                  <span class="field-label">Resolution</span>
+                  <select id="imagine-size" class="compact-select">
+                    <option value="1K">1K</option>
+                    <option value="2K">2K</option>
+                  </select>
+                </div>
+              </div>
+              <button id="imagine-generate-btn" class="btn btn-primary btn-block" type="button">Create Image with Gemini</button>
+              <p class="helper-text">Uses your Gemini API key and Imagen model configured in Themes &amp; Settings. You can also import local photos into the Vault and Live Chart.</p>
+            </div>
+            <div id="imagine-output" class="panel-card stage-card">
+              <p class="muted-center">Ready to render — images generated or imported appear here and in the Live Chart.</p>
+            </div>
+            <div class="row-between">
+              <h3 class="section-label">Image Gallery</h3>
+              <label class="btn btn-outline btn-sm file-btn">
+                Import Image
+                <input id="imagine-import-input" type="file" accept="image/*" hidden />
+              </label>
+            </div>
+            <div id="imagine-gallery" class="gallery-grid"></div>
+          </div>
+        </section>
+
+        <!-- VOICE VIEW -->
+        <section id="tab-voice" class="tab-view" aria-label="Voice Studio">
+          <div class="scroll-panel">
+            <div class="panel-card avatar-stage">
+              <canvas id="voice-avatar-canvas" width="520" height="240" aria-label="Interactive 3D talking AI avatar — drag to rotate"></canvas>
+              <span class="stage-hint">Drag to rotate 3D avatar · Reacts to speech &amp; mic</span>
+              <div class="meter-track"><div id="voice-wave-fill" class="meter-fill"></div></div>
+            </div>
+
+            <div class="panel-card">
+              <label class="field-label" for="voice-script-title">Clip Title (optional)</label>
+              <input id="voice-script-title" type="text" class="text-input" placeholder="Studio Intro" />
+              <label class="field-label" for="voice-script-input">Script to synthesize</label>
+              <textarea id="voice-script-input" class="text-input" rows="4" placeholder="Welcome to Aether Studio — running right in your browser on PC and phone."></textarea>
+              <div class="control-row">
+                <div class="control-group slider-row">
+                  <label for="voice-rate-slider">Speed: <strong id="voice-rate-val">1.00x</strong></label>
+                  <input id="voice-rate-slider" type="range" min="0.6" max="2.0" step="0.05" value="1.0" />
+                </div>
+                <div class="control-group slider-row">
+                  <label for="voice-pitch-slider">Pitch: <strong id="voice-pitch-val">1.00</strong></label>
+                  <input id="voice-pitch-slider" type="range" min="0.7" max="1.5" step="0.05" value="1.0" />
+                </div>
+              </div>
+              <div class="button-row">
+                <button id="voice-speak-btn" class="btn btn-primary" type="button">Speak Script</button>
+                <button id="voice-stop-btn" class="btn btn-outline" type="button">Stop</button>
+                <button id="voice-reader-btn" class="btn btn-tonal" type="button">Open Reader</button>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="row-between">
+                <h3>Demo Mode · Live Voice &amp; Mic Check</h3>
+                <span id="mic-db-label" class="status-pill">0 dB</span>
+              </div>
+              <p id="mic-status-text" class="helper-text">Test your microphone level and speaker playback offline with no API key required.</p>
+              <div class="meter-track"><div id="mic-meter-fill" class="meter-fill"></div></div>
+              <div class="button-row">
+                <button id="mic-check-btn" class="btn btn-primary" type="button">Check Mic</button>
+                <button id="speaker-test-btn" class="btn btn-outline" type="button">Test Speaker</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VAULT VIEW -->
+        <section id="tab-vault" class="tab-view" aria-label="Local Vault">
+          <div id="vault-lock" class="lock-card hidden">
+            <div class="lock-icon">🔒</div>
+            <h3>Sign in to save your history</h3>
+            <p>In Guest mode, chats and Q&amp;A stay strictly in memory for this session and are never saved. Open a workspace profile to organize folders, tags, and download files.</p>
+            <button class="btn btn-primary unlock-trigger" type="button">Unlock Full Workspace</button>
+          </div>
+          <div id="vault-content" class="scroll-panel">
+            <div class="row-between wrap-row">
+              <input id="vault-search" type="search" class="text-input flex-1" placeholder="Search chats, images, tags…" />
+              <button id="vault-new-folder-btn" class="btn btn-outline btn-sm" type="button">+ Folder</button>
+              <button id="vault-export-btn" class="btn btn-primary btn-sm" type="button">Export Data</button>
+            </div>
+            <div id="vault-folders" class="chip-strip inline-strip"></div>
+            <div id="vault-types" class="chip-strip inline-strip">
+              <button class="filter-chip active" data-type="ALL" type="button">All</button>
+              <button class="filter-chip" data-type="TEXT" type="button">Text</button>
+              <button class="filter-chip" data-type="IMAGE" type="button">Images</button>
+              <button class="filter-chip" data-type="VOICE" type="button">Voice</button>
+              <button class="filter-chip" data-type="QUESTION" type="button">Q&amp;A</button>
+            </div>
+            <div id="vault-list" class="stack-list"></div>
+          </div>
+        </section>
+
+        <!-- INSIGHTS VIEW -->
+        <section id="tab-insights" class="tab-view" aria-label="Live Insights">
+          <div class="scroll-panel">
+            <div class="kpi-grid">
+              <div class="kpi-card"><strong id="kpi-total">0</strong><span>Total</span></div>
+              <div class="kpi-card"><strong id="kpi-images">0</strong><span>Images</span></div>
+              <div class="kpi-card"><strong id="kpi-questions">0</strong><span>Questions</span></div>
+              <div class="kpi-card"><strong id="kpi-latency">0.0s</strong><span>Avg Latency</span></div>
+            </div>
+            <div class="panel-card">
+              <div class="row-between">
+                <h3>Live Chart &amp; Visual Feed</h3>
+                <span id="chart-run-count" class="status-pill">READY</span>
+              </div>
+              <canvas id="insights-chart-canvas" width="760" height="220" aria-label="Live chart with generated images"></canvas>
+              <div id="chart-spotlight" class="spotlight-card hidden"></div>
+              <div id="chart-thumbs" class="thumbs-strip"></div>
+            </div>
+            <div class="panel-card">
+              <h3>Customer Questions Desk</h3>
+              <p class="helper-text">Ask questions here — with a Gemini API key set, responses log directly to the live chart (session-only in Guest mode).</p>
+              <textarea id="qa-input" class="text-input" rows="2" placeholder="e.g. How do I export my workspace history offline?"></textarea>
+              <button id="qa-submit-btn" class="btn btn-primary btn-block" type="button">Ask &amp; Update Live Chart</button>
+            </div>
+            <div id="qa-list" class="stack-list"></div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Website Right Sidebar / Companion Panel (>= 960px) -->
+      <aside id="desktop-companion" class="companion-pane" aria-label="Live studio sidebar">
+        <div class="panel-card">
+          <div class="row-between">
+            <span class="section-label accent">3D AI COMPANION</span>
+            <button id="companion-fullscreen-btn" class="icon-btn sm-btn" type="button" title="Expand fullscreen" aria-label="Expand fullscreen">⛶</button>
+          </div>
+          <div class="avatar-stage compact">
+            <canvas id="companion-avatar-canvas" width="280" height="190" aria-label="Desktop 3D AI avatar"></canvas>
+          </div>
+          <button id="companion-direct-download-btn" class="btn btn-primary btn-block" type="button">
+            ⬇ Download Directly
+          </button>
+          <button id="companion-download-btn" class="btn btn-outline btn-block" type="button">
+            Export Saved Files
+          </button>
+          <button id="companion-reader-btn" class="btn btn-tonal btn-block" type="button">
+            Open Live Text Reader
+          </button>
+        </div>
+
+        <div class="panel-card">
+          <span class="section-label">LIVE CHART &amp; MEDIA</span>
+          <canvas id="mini-chart-canvas" width="260" height="100"></canvas>
+          <div id="companion-latest-media" class="mini-media hidden"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Live Text Reader Modal -->
+  <div id="reader-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reader-title">
+    <div class="modal-sheet wide-sheet">
+      <div class="row-between">
+        <h3 id="reader-title">Live Text Reader</h3>
+        <button id="reader-close-btn" class="icon-btn" type="button" aria-label="Close reader">✕</button>
+      </div>
+      <div class="panel-card avatar-stage compact">
+        <canvas id="reader-avatar-canvas" width="440" height="150"></canvas>
+      </div>
+      <textarea id="reader-text-input" class="text-input" rows="4" placeholder="Paste any length of text here for sentence-by-sentence playback…"></textarea>
+      <div class="button-row">
+        <button id="reader-prev-btn" class="btn btn-outline btn-sm" type="button">Prev</button>
+        <button id="reader-play-btn" class="btn btn-primary btn-sm" type="button">Play</button>
+        <button id="reader-stop-btn" class="btn btn-outline btn-sm" type="button">Stop</button>
+        <button id="reader-next-btn" class="btn btn-outline btn-sm" type="button">Next</button>
+      </div>
+      <div id="reader-sentences" class="reader-sentences"></div>
+    </div>
+  </div>
+
+  <!-- Download & Export Modal -->
+  <div id="download-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="download-title">
+    <div class="modal-sheet">
+      <div class="row-between">
+        <h3 id="download-title">Direct Downloads &amp; Export</h3>
+        <button id="download-close-btn" class="icon-btn" type="button" aria-label="Close downloads">✕</button>
+      </div>
+      <div class="panel-card compact-card">
+        <strong>Standalone Website File (.html)</strong>
+        <p class="helper-text">Saves directly to your device Downloads folder so you can open it anywhere offline.</p>
+        <button id="modal-direct-html-btn" class="btn btn-primary btn-block" type="button">⬇ Download Website (.html)</button>
+      </div>
+      <div id="download-guest-box" class="panel-card compact-card hidden">
+        <p class="helper-text">Guest mode does not save or export chat/Vault data. Unlock a workspace profile to download your saved history.</p>
+        <button class="btn btn-outline btn-block unlock-trigger" type="button">Unlock Full Workspace</button>
+      </div>
+      <div id="download-auth-box" class="stack-list">
+        <span class="section-label accent">EXPORT SAVED HISTORY</span>
+        <div class="grid-2">
+          <button class="btn btn-outline" data-export="md" type="button">Markdown (.md)</button>
+          <button class="btn btn-outline" data-export="txt" type="button">Plain Text (.txt)</button>
+          <button class="btn btn-outline" data-export="json" type="button">JSON (.json)</button>
+          <button class="btn btn-outline" data-export="csv" type="button">CSV (.csv)</button>
+        </div>
+        <button id="download-latest-img-btn" class="btn btn-primary btn-block hidden" type="button">Download Latest Image (PNG)</button>
+      </div>
+      <div class="divider"></div>
+      <button id="modal-install-btn" class="btn btn-tonal btn-block" type="button">Install App Shortcut (PWA)</button>
+    </div>
+  </div>
+
+  <!-- Settings & Themes Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-sheet">
+      <div class="row-between">
+        <h3 id="settings-title">Themes &amp; Settings</h3>
+        <button id="settings-close-btn" class="icon-btn" type="button" aria-label="Close settings">✕</button>
+      </div>
+      <span class="section-label accent">5 DARK MODE PALETTES</span>
+      <div id="theme-list" class="stack-list"></div>
+      <div class="divider"></div>
+      <span class="section-label accent">LIVE AI CONNECTION (OPTIONAL)</span>
+      <p class="helper-text">No API key is embedded in this file. Enter your own Gemini API key to enable live AI chat, image generation, and Q&amp;A directly in this browser (stored only in this browser).</p>
+      <label class="field-label" for="api-key-input">Gemini API Key</label>
+      <input id="api-key-input" type="password" class="text-input" placeholder="AIza..." autocomplete="off" />
+      <div class="control-row">
+        <div class="control-group">
+          <label class="field-label" for="text-model-input">Text Model</label>
+          <input id="text-model-input" type="text" class="text-input" value="gemini-2.5-flash" />
+        </div>
+        <div class="control-group">
+          <label class="field-label" for="image-model-input">Image Model</label>
+          <input id="image-model-input" type="text" class="text-input" value="imagen-3.0-generate-002" />
+        </div>
+      </div>
+      <div class="button-row">
+        <button id="save-settings-btn" class="btn btn-primary" type="button">Save Settings</button>
+        <button id="switch-profile-btn" class="btn btn-outline" type="button">Switch / Sign Out</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
