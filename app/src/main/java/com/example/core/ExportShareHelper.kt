@@ -127,13 +127,22 @@ object ExportShareHelper {
         val svg = runCatching {
             context.assets.open("icon.svg").bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.getOrDefault("")
+        val bustBytes = runCatching {
+            context.assets.open("avatar_bust.png").use { it.readBytes() }
+        }.getOrNull()
+        val jsWithAvatar = if (bustBytes != null) {
+            val b64 = android.util.Base64.encodeToString(bustBytes, android.util.Base64.NO_WRAP)
+            js.replace("./avatar_bust.png", "data:image/png;base64,$b64")
+        } else {
+            js
+        }
 
         var combined = html
             .replace("""<link rel="stylesheet" href="./styles.css" />""", "<style>\n$css\n</style>")
             .replace("""<link rel="stylesheet" href="./styles.css">""", "<style>\n$css\n</style>")
             .replace("""<link rel="manifest" href="./manifest.json" />""", "")
             .replace("""<link rel="manifest" href="./manifest.json">""", "")
-            .replace("""<script src="./app.js"></script>""", "<script>\n$js\n</script>")
+            .replace("""<script src="./app.js"></script>""", "<script>\n$jsWithAvatar\n</script>")
 
         if (svg.isNotBlank()) {
             val encoded = android.util.Base64.encodeToString(

@@ -12,8 +12,9 @@
 
   const TAB_META = {
     chat: ["Studio Chat", () => `${cap(state.modelMode)} · ${state.persona}`],
-    imagine: ["Image Studio", () => state.isGuest ? "Locked in Guest Mode" : `${state.imageModel} · Direct PNG download`],
-    voice: ["Voice Studio", () => "3D talking avatar · Web Speech TTS · Mic check"],
+    imagine: ["Image & Video Studio", () => state.isGuest ? "Locked in Guest Mode" : `${state.imageModel} · ${state.videoModel}`],
+    voice: ["Voice Studio", () => "3D blue bust avatar · Web Speech TTS · Mic check"],
+    analyze: ["Folder & File Analysis", () => "Pick files or a folder to analyze with Gemini AI"],
     vault: ["Local Vault", () => state.isGuest ? "Saving disabled in Guest Mode" : `${state.entries.length} saved · ${state.folders.length} folder(s)`],
     insights: ["Live Insights", () => "Live chart with embedded images · Customer Q&A"]
   };
@@ -27,8 +28,9 @@
     modelMode: "balanced",
     persona: "General Assistant",
     apiKey: "",
-    textModel: "gemini-2.5-flash",
-    imageModel: "imagen-3.0-generate-002",
+    textModel: "gemini-3.5-flash-lite",
+    imageModel: "gemini-nano-banana-2.1",
+    videoModel: "veo-3.1-generate-preview",
     voiceRate: 1.0,
     voicePitch: 1.0,
     folders: [{ id: "fld_default", name: "General", color: "#22D3EE" }],
@@ -53,9 +55,12 @@
   let readerSentences = [];
   let readerIdx = 0;
   let readerActive = false;
-  let avatarYaw = 0.25;
-  let avatarPitch = 0.08;
+  let avatarYaw = -0.28;
+  let avatarPitch = 0.06;
   let toastTimer = null;
+  let videoCancelled = false;
+  let selectedFiles = [];
+  let lastAnalysisText = "";
   const imageCache = new Map();
 
   const $ = (id) => document.getElementById(id);
@@ -70,6 +75,12 @@
         state = {
           ...state,
           ...saved,
+          textModel: (!saved.textModel || saved.textModel.replace(/^models\//, "") === "gemini-2.5-flash")
+            ? "gemini-3.5-flash-lite"
+            : saved.textModel.replace(/^models\//, ""),
+          imageModel: (!saved.imageModel || /^imagen-/i.test(saved.imageModel.replace(/^models\//, "")))
+            ? "gemini-nano-banana-2.1"
+            : saved.imageModel.replace(/^models\//, ""),
           isGuest: false,
           entered: false
         };
@@ -90,6 +101,7 @@
         apiKey: state.apiKey,
         textModel: state.textModel,
         imageModel: state.imageModel,
+        videoModel: state.videoModel,
         voiceRate: state.voiceRate,
         voicePitch: state.voicePitch,
         folders: state.folders,
@@ -198,7 +210,7 @@
     if (!state.apiKey.trim()) {
       throw new Error("No Gemini API key set. Open Themes & Settings to enter your own key.");
     }
-    const model = encodeURIComponent((state.textModel || "gemini-2.5-flash").trim());
+    const model = encodeURIComponent((state.textModel || "gemini-3.5-flash-lite").trim().replace(/^models\//, ""));
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
     const contents = [
       ...historyTurns.map((m) => ({
@@ -229,12 +241,17 @@
     return text;
   }
 
-  async function callGeminiImage(prompt, ratio) {
+  async function callGeminiImage(prompt, ratio, size) {
     if (state.isGuest) throw new Error("Sign in required to create images.");
     if (!navigator.onLine) throw new Error("Offline — reconnect to generate images.");
     if (!state.apiKey.trim()) throw new Error("Enter your Gemini API key in Themes & Settings to generate images.");
-    const model = encodeURIComponent((state.imageModel || "imagen-3.0-generate-002").trim());
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:predict`;
+    const rawModel = (state.imageModel || "gemini-nano-banana-2.1").trim().replace(/^models\//, "");
+    const model = encodeURIComponent(rawModel);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+    const imageConfig = { aspectRatio: ratio };
+    if (size && !rawModel.includes("flash-lite-image")) {
+      imageConfig.imageSize = size;
+    }
     const res = await fetch(url, {
       method: "POST",
       headers: {
@@ -242,15 +259,341 @@
         "x-goog-api-key": state.apiKey.trim()
       },
       body: JSON.stringify({
-        instances: [{ prompt }],
-        parameters: { sampleCount: 1, aspectRatio: ratio }
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseModalities: ["IMAGE", "TEXT"],
+          imageConfig
+        }
       })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data?.error?.message || `Image API error (${res.status})`);
-    const b64 = data?.predictions?.[0]?.bytesBase64Encoded;
-    if (!b64) throw new Error("No image data returned by the selected image model.");
-    return `data:image/png;base64,${b64}`;
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const imgPart = parts.find((p) => p.inlineData?.data || p.inline_data?.data);
+    const inline = imgPart?.inlineData || imgPart?.inline_data;
+    if (!inline?.data) {
+      const textMsg = parts.map((p) => p.text || "").join(" ").trim();
+      throw new Error(textMsg || "No image data returned by the selected image model.");
+    }
+    const mime = inline.mimeType || inline.mime_type || "image/png";
+    return `data:${mime};base64,${inline.data}`;
+  }
+
+  // ---------- Video Studio (Veo predictLongRunning) ----------
+  async function handleGenerateVideo() {
+    if (state.isGuest) { showToast("Sign in required to create videos."); return; }
+    if (!navigator.onLine) { showToast("Offline — reconnect to generate videos."); return; }
+    if (!state.apiKey.trim()) { showToast("Enter your Gemini API key in Themes & Settings."); return; }
+    const prompt = $("video-prompt").value.trim();
+    if (!prompt) { showToast("Describe your video scene first."); return; }
+
+    const ratio = $("video-ratio").value;
+    const resolution = $("video-resolution").value;
+    const rawModel = (state.videoModel || "veo-3.1-generate-preview").trim().replace(/^models\//, "");
+    const apiKey = state.apiKey.trim();
+    const baseUrl = "https://generativelanguage.googleapis.com/v1beta";
+
+    const btn = $("video-generate-btn");
+    const cancelBtn = $("video-cancel-btn");
+    const stage = $("video-output");
+    videoCancelled = false;
+    btn.disabled = true;
+    btn.textContent = "Starting Veo…";
+    cancelBtn.classList.remove("hidden");
+    stage.textContent = "";
+    const statusP = document.createElement("p");
+    statusP.className = "muted-center";
+    statusP.textContent = `Sending request to ${rawModel} (${ratio}, ${resolution})…`;
+    stage.appendChild(statusP);
+
+    const start = performance.now();
+    try {
+      const startRes = await fetch(`${baseUrl}/models/${encodeURIComponent(rawModel)}:predictLongRunning`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        body: JSON.stringify({
+          instances: [{ prompt }],
+          parameters: { sampleCount: 1, aspectRatio: ratio, resolution }
+        })
+      });
+      const startData = await startRes.json().catch(() => ({}));
+      if (!startRes.ok) throw new Error(startData?.error?.message || `Video API error (${startRes.status})`);
+      const opName = startData?.name;
+      if (!opName) throw new Error("No operation name returned by Veo video model.");
+
+      btn.textContent = "Rendering…";
+      let videoUri = null;
+      while (!videoCancelled) {
+        await new Promise((r) => setTimeout(r, 8000));
+        if (videoCancelled) break;
+        const elapsed = Math.round((performance.now() - start) / 1000);
+        statusP.textContent = `Rendering video with ${rawModel}… (${elapsed}s elapsed)`;
+        const pollRes = await fetch(`${baseUrl}/${opName}`, {
+          headers: { "x-goog-api-key": apiKey }
+        });
+        const pollData = await pollRes.json().catch(() => ({}));
+        if (!pollRes.ok) throw new Error(pollData?.error?.message || `Polling error (${pollRes.status})`);
+        if (pollData?.done) {
+          if (pollData?.error) throw new Error(pollData.error.message || "Video generation failed.");
+          videoUri =
+            pollData?.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri ||
+            pollData?.response?.generatedSamples?.[0]?.video?.uri ||
+            pollData?.response?.videos?.[0]?.uri;
+          if (!videoUri) throw new Error("Video completed without a download URI.");
+          break;
+        }
+      }
+
+      if (videoCancelled) {
+        statusP.textContent = "Video generation cancelled.";
+        return;
+      }
+
+      statusP.textContent = "Downloading generated MP4…";
+      const fileRes = await fetch(videoUri, { headers: { "x-goog-api-key": apiKey } });
+      if (!fileRes.ok) throw new Error(`Failed to fetch generated video (${fileRes.status}).`);
+      const blob = await fileRes.blob();
+      const objUrl = URL.createObjectURL(blob);
+
+      stage.textContent = "";
+      const vid = document.createElement("video");
+      vid.src = objUrl;
+      vid.controls = true;
+      vid.playsInline = true;
+      const capEl = document.createElement("p");
+      capEl.className = "helper-text";
+      capEl.textContent = prompt;
+      const dlBtn = document.createElement("button");
+      dlBtn.type = "button";
+      dlBtn.className = "btn btn-primary btn-sm";
+      dlBtn.textContent = "Download MP4 Directly";
+      dlBtn.onclick = () => {
+        const a = document.createElement("a");
+        a.href = objUrl;
+        a.download = `${slug(prompt)}.mp4`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast("MP4 downloaded to your device!");
+      };
+      stage.append(vid, capEl, dlBtn);
+
+      state.entries.unshift({
+        id: uid("vid"),
+        type: "VIDEO",
+        title: prompt.slice(0, 56),
+        prompt,
+        output: `Generated ${ratio} ${resolution} MP4 video.`,
+        model: rawModel,
+        folderId: state.folders[0]?.id || null,
+        tags: [ratio, resolution, "video"],
+        category: "Videos",
+        latencyMs: Math.round(performance.now() - start),
+        imageData: null,
+        ts: Date.now()
+      });
+      persist();
+      renderInsights();
+      renderMiniCompanion();
+      showToast("Video ready! Click Download MP4 to save to your device.");
+    } catch (err) {
+      stage.textContent = "";
+      const errP = document.createElement("p");
+      errP.className = "helper-text";
+      errP.textContent = `Video error: ${err.message}`;
+      stage.appendChild(errP);
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Create Video with Veo";
+      cancelBtn.classList.add("hidden");
+    }
+  }
+
+  // ---------- Folder & File Analysis ----------
+  const SKIP_DIRS = /(^|\/)(node_modules|\.git|\.gradle|build|dist|__pycache__)\//i;
+  const TEXT_EXT = /\.(txt|md|json|csv|xml|html?|css|js|mjs|cjs|ts|tsx|jsx|kt|kts|java|py|rb|go|rs|c|cpp|h|sh|bat|yaml|yml|toml|ini|sql|log|svg|gradle|properties)$/i;
+  const IMG_EXT = /\.(png|jpe?g|webp|gif)$/i;
+
+  function formatBytes(n) {
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function handlePickedFiles(fileList) {
+    const incoming = Array.from(fileList || []).filter((f) => {
+      const rel = f.webkitRelativePath || f.name;
+      return !SKIP_DIRS.test(rel);
+    });
+    if (!incoming.length) {
+      showToast("No readable files found (cache/build folders skipped).");
+      return;
+    }
+    selectedFiles = [...selectedFiles, ...incoming];
+    renderSelectedFiles();
+    showToast(`Loaded ${incoming.length} file(s) for AI analysis.`);
+  }
+
+  function renderSelectedFiles() {
+    const sum = $("analyze-summary");
+    const list = $("analyze-file-list");
+    sum.textContent = "";
+    list.textContent = "";
+    if (!selectedFiles.length) {
+      sum.classList.add("hidden");
+      list.classList.add("hidden");
+      return;
+    }
+    sum.classList.remove("hidden");
+    list.classList.remove("hidden");
+
+    const totalSize = selectedFiles.reduce((acc, f) => acc + (f.size || 0), 0);
+    const extCounts = {};
+    selectedFiles.forEach((f) => {
+      const m = f.name.match(/\.([a-z0-9]+)$/i);
+      const ext = m ? `.${m[1].toLowerCase()}` : "other";
+      extCounts[ext] = (extCounts[ext] || 0) + 1;
+    });
+
+    const addPill = (txt) => {
+      const p = document.createElement("span");
+      p.className = "pill-chip";
+      p.textContent = txt;
+      sum.appendChild(p);
+    };
+    addPill(`${selectedFiles.length} file(s)`);
+    addPill(formatBytes(totalSize));
+    Object.entries(extCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .forEach(([ext, count]) => addPill(`${ext}: ${count}`));
+
+    selectedFiles.slice(0, 120).forEach((f) => {
+      const row = document.createElement("div");
+      row.className = "file-row";
+      const name = document.createElement("span");
+      name.textContent = f.webkitRelativePath || f.name;
+      const sz = document.createElement("span");
+      sz.className = "helper-text";
+      sz.textContent = formatBytes(f.size || 0);
+      row.append(name, sz);
+      list.appendChild(row);
+    });
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => {
+        const s = String(fr.result || "");
+        const idx = s.indexOf(",");
+        resolve(idx >= 0 ? s.slice(idx + 1) : s);
+      };
+      fr.onerror = reject;
+      fr.readAsDataURL(file);
+    });
+  }
+
+  async function handleAnalyzeFiles() {
+    if (!selectedFiles.length) { showToast("Pick one or more files or a folder first."); return; }
+    if (!navigator.onLine) { showToast("Offline — reconnect to run Gemini AI analysis."); return; }
+    if (!state.apiKey.trim()) { showToast("Enter your Gemini API key in Themes & Settings."); return; }
+
+    const question = $("analyze-question-input").value.trim() ||
+      "Summarize these files and folder structure, key insights, and any issues or recommendations.";
+    const btn = $("analyze-run-btn");
+    const card = $("analyze-result-card");
+    const body = $("analyze-result-body");
+    btn.disabled = true;
+    btn.textContent = "Analyzing files…";
+    isThinking = true;
+
+    const start = performance.now();
+    try {
+      const inventory = selectedFiles
+        .map((f) => `- ${f.webkitRelativePath || f.name} (${formatBytes(f.size || 0)})`)
+        .join("\n");
+
+      const parts = [];
+      let textBudget = 90000;
+      const snippets = [];
+      let imgCount = 0;
+
+      for (const f of selectedFiles) {
+        const rel = f.webkitRelativePath || f.name;
+        if (IMG_EXT.test(f.name) && f.size <= 3 * 1024 * 1024 && imgCount < 3) {
+          try {
+            const b64 = await fileToBase64(f);
+            parts.push({ inlineData: { mimeType: f.type || "image/png", data: b64 } });
+            imgCount++;
+          } catch {}
+        } else if ((TEXT_EXT.test(f.name) || (f.type && f.type.startsWith("text/"))) && textBudget > 0 && f.size <= 512 * 1024) {
+          try {
+            const raw = await f.text();
+            const chunk = raw.slice(0, Math.min(12000, textBudget));
+            textBudget -= chunk.length;
+            snippets.push(`\n=== FILE: ${rel} ===\n${chunk}`);
+          } catch {}
+        }
+      }
+
+      const fullPrompt =
+        `User Request: ${question}\n\nFolder / File Inventory (${selectedFiles.length} files):\n${inventory}\n\nReadable File Contents:${snippets.join("\n") || "\n(No plain-text contents extracted — analyze based on inventory & attached images.)"}`;
+      parts.unshift({ text: fullPrompt });
+
+      const model = encodeURIComponent((state.textModel || "gemini-3.5-flash-lite").trim().replace(/^models\//, ""));
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": state.apiKey.trim()
+        },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts }]
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error?.message || `Analysis API error (${res.status})`);
+      const reply = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+      if (!reply) throw new Error("Empty analysis returned by Gemini.");
+
+      lastAnalysisText = reply;
+      body.textContent = reply;
+      card.classList.remove("hidden");
+
+      if (!state.isGuest) {
+        state.entries.unshift({
+          id: uid("ana"),
+          type: "TEXT",
+          title: `Analysis: ${selectedFiles[0].name}${selectedFiles.length > 1 ? ` (+${selectedFiles.length - 1})` : ""}`.slice(0, 56),
+          prompt: question,
+          output: reply,
+          model: state.textModel,
+          folderId: state.folders[0]?.id || null,
+          tags: ["analysis", "files"],
+          category: "Analysis",
+          latencyMs: Math.round(performance.now() - start),
+          imageData: null,
+          ts: Date.now()
+        });
+        persist();
+        renderInsights();
+        renderMiniCompanion();
+      }
+      showToast("Analysis complete!");
+    } catch (err) {
+      showToast(err.message);
+      body.textContent = `Error: ${err.message}`;
+      card.classList.remove("hidden");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Analyze with Gemini AI";
+      isThinking = false;
+    }
   }
 
   // ---------- Chat ----------
@@ -393,6 +736,7 @@
     const prompt = $("imagine-prompt").value.trim();
     if (!prompt) return;
     const ratio = $("imagine-ratio").value;
+    const size = $("imagine-size").value;
     const btn = $("imagine-generate-btn");
     const stage = $("imagine-output");
     btn.disabled = true;
@@ -400,11 +744,11 @@
     stage.textContent = "";
     const msg = document.createElement("p");
     msg.className = "muted-center";
-    msg.textContent = `Rendering ${ratio} image with ${state.imageModel}…`;
+    msg.textContent = `Rendering ${ratio} ${size} image with ${state.imageModel}…`;
     stage.appendChild(msg);
     const start = performance.now();
     try {
-      const dataUrl = await callGeminiImage(prompt, ratio);
+      const dataUrl = await callGeminiImage(prompt, ratio, size);
       const entry = {
         id: uid("img"),
         type: "IMAGE",
@@ -902,110 +1246,75 @@
     canvas.addEventListener("pointercancel", () => { dragging = false; });
   }
 
+  // Load exact user-provided transparent blue bust image (no procedural bowl/wireframe)
+  const avatarBustImg = new Image();
+  avatarBustImg.src = "./avatar_bust.png";
+
   function drawAvatar(canvas, t) {
     if (!canvas || canvas.offsetParent === null) return;
     const ctx = canvas.getContext("2d");
     const w = canvas.width;
     const h = canvas.height;
     const cx = w / 2;
-    const cy = h / 2;
-    const r = Math.min(w, h) * 0.31;
+    const cy = h * 0.48;
+    const r = Math.min(w, h) * 0.46;
+
     const cs = getComputedStyle(document.documentElement);
-    const primary = cs.getPropertyValue("--primary").trim() || "#22D3EE";
-    const secondary = cs.getPropertyValue("--secondary").trim() || "#818CF8";
+    const accent = cs.getPropertyValue("--primary").trim() || "#38BDF8";
+    const energy = isSpeaking
+      ? Math.min(1, 0.42 + 0.58 * Math.abs(Math.sin(t * 11.5)))
+      : micActive
+        ? Math.min(1, Math.max(0.18, micLevel))
+        : isThinking
+          ? 0.25 + 0.14 * Math.abs(Math.sin(t * 3.0))
+          : 0.08;
 
     ctx.clearRect(0, 0, w, h);
 
-    // Glow halo
-    const grad = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 1.9);
-    grad.addColorStop(0, hexToRgba(primary, isSpeaking ? 0.26 : 0.14));
+    // Subtle luminous halo behind bust
+    const grad = ctx.createRadialGradient(cx, cy, r * 0.18, cx, cy, r * 1.85);
+    grad.addColorStop(0, hexToRgba(accent, 0.18 + energy * 0.22));
+    grad.addColorStop(0.55, "rgba(29, 116, 184, 0.10)");
     grad.addColorStop(1, "transparent");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    const yaw = avatarYaw + Math.sin(t * 0.55) * 0.14;
-    const pitch = avatarPitch + Math.cos(t * 0.45) * 0.06;
-    const project = (x, y, z) => {
-      const x1 = x * Math.cos(yaw) + z * Math.sin(yaw);
-      const z1 = -x * Math.sin(yaw) + z * Math.cos(yaw);
-      const y2 = y * Math.cos(pitch) - z1 * Math.sin(pitch);
-      const z2 = y * Math.sin(pitch) + z1 * Math.cos(pitch);
-      const scale = 3.2 / (3.2 - z2 * 0.7);
-      return { x: cx + x1 * r * scale, y: cy + y2 * r * scale, z: z2 };
-    };
+    // Subtle 3D perspective tilt applied cleanly to the canvas container
+    const yawDeg = Math.max(-22, Math.min(22, (avatarYaw * 32) + Math.sin(t * 1.1) * 3.2));
+    const pitchDeg = Math.max(-14, Math.min(14, (avatarPitch * 26) + Math.cos(t * 0.9) * 1.2));
+    canvas.style.transform = `perspective(700px) rotateY(${yawDeg.toFixed(1)}deg) rotateX(${(-pitchDeg).toFixed(1)}deg)`;
 
-    // Gyroscopic rings
-    ctx.strokeStyle = hexToRgba(secondary, 0.45);
-    ctx.lineWidth = 1.5;
-    for (let ring = 0; ring < 2; ring++) {
-      ctx.beginPath();
-      for (let i = 0; i <= 48; i++) {
-        const a = (i / 48) * Math.PI * 2;
-        const speed = t * (ring === 0 ? 0.6 : -0.45);
-        const rx = Math.cos(a) * 1.48;
-        const ry = Math.sin(a) * (ring === 0 ? 0.42 : 1.15) * Math.sin(speed);
-        const rz = Math.sin(a) * 1.48;
-        const p = project(rx, ry, rz);
-        i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
+    // Draw the exact transparent user-provided blue bust image centered and crisp
+    if (avatarBustImg.complete && avatarBustImg.naturalWidth > 0) {
+      const floatY = Math.sin(t * 1.6) * 3.5 - energy * 2.5;
+      const scalePop = 1 + energy * 0.03;
+      const maxH = h * 0.80 * scalePop;
+      const maxW = w * 0.84 * scalePop;
+      const aspect = avatarBustImg.naturalWidth / avatarBustImg.naturalHeight;
+      let drawH = maxH;
+      let drawW = drawH * aspect;
+      if (drawW > maxW) {
+        drawW = maxW;
+        drawH = drawW / aspect;
       }
-      ctx.stroke();
+      ctx.drawImage(avatarBustImg, cx - drawW / 2, cy - drawH / 2 + floatY - 4, drawW, drawH);
     }
 
-    // Wireframe geodesic sphere head
-    ctx.strokeStyle = hexToRgba(primary, 0.42);
-    ctx.lineWidth = 1.1;
-    for (let lat = -2; lat <= 2; lat++) {
-      const phi = (lat / 3) * (Math.PI / 2);
-      ctx.beginPath();
-      for (let i = 0; i <= 28; i++) {
-        const th = (i / 28) * Math.PI * 2;
-        const p = project(Math.cos(phi) * Math.cos(th), Math.sin(phi) * 1.08, Math.cos(phi) * Math.sin(th));
-        i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
-      }
-      ctx.stroke();
-    }
-    for (let lon = 0; lon < 8; lon++) {
-      const th = (lon / 8) * Math.PI * 2;
-      ctx.beginPath();
-      for (let i = 0; i <= 20; i++) {
-        const phi = -Math.PI / 2 + (i / 20) * Math.PI;
-        const p = project(Math.cos(phi) * Math.cos(th), Math.sin(phi) * 1.08, Math.cos(phi) * Math.sin(th));
-        i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
-      }
-      ctx.stroke();
-    }
-
-    // Blinking visor eyes
-    const blink = (Math.sin(t * 0.9) > 0.985) ? 0.12 : 1;
-    const leftEye = project(-0.32, -0.15, 0.96);
-    const rightEye = project(0.32, -0.15, 0.96);
-    ctx.fillStyle = isThinking ? secondary : primary;
-    [leftEye, rightEye].forEach((eye) => {
-      if (eye.z < -0.2) return;
-      ctx.beginPath();
-      ctx.ellipse(eye.x, eye.y, r * 0.13, r * 0.08 * blink, 0, 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-    // Articulated 9-bar lip-sync mouth
-    const amp = isSpeaking
-      ? 0.45 + 0.55 * Math.abs(Math.sin(t * 14))
-      : micActive
-        ? Math.max(0.12, micLevel)
-        : 0.08;
-    for (let i = -4; i <= 4; i++) {
-      const mx = i * 0.1;
-      const barH = (0.04 + amp * (0.2 - Math.abs(i) * 0.02)) * (0.8 + 0.2 * Math.sin(t * 18 + i));
-      const pTop = project(mx, 0.34 - barH, 0.95);
-      const pBot = project(mx, 0.34 + barH, 0.95);
-      if (pTop.z < -0.2) continue;
-      ctx.strokeStyle = primary;
-      ctx.lineWidth = Math.max(2, r * 0.045);
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(pTop.x, pTop.y);
-      ctx.lineTo(pBot.x, pBot.y);
-      ctx.stroke();
+    // Audio-reactive bar indicator cleanly underneath shoulders
+    const bars = 13;
+    const span = Math.min(w * 0.50, 190);
+    const gap = span / (bars - 1);
+    const baseY = h * 0.90;
+    for (let i = 0; i < bars; i++) {
+      const norm = (i - (bars - 1) / 2) / ((bars - 1) / 2);
+      const weight = 1 - norm * norm * 0.7;
+      const wave = Math.abs(Math.sin(t * 11 + i * 0.65));
+      const bh = (isSpeaking || micActive || isThinking)
+        ? 3 + 16 * energy * weight * (0.35 + 0.65 * wave)
+        : 2.5 + 1.5 * weight;
+      const bx = cx + (i - (bars - 1) / 2) * gap;
+      ctx.fillStyle = hexToRgba(accent, 0.35 + energy * 0.6);
+      ctx.fillRect(bx - 2.2, baseY - bh / 2, 4.4, bh);
     }
   }
 
@@ -1123,9 +1432,14 @@
     Promise.all([
       fetch("./styles.css").then((r) => r.text()),
       fetch("./app.js").then((r) => r.text()),
-      fetch("./icon.svg").then((r) => r.text()).catch(() => "")
+      fetch("./icon.svg").then((r) => r.text()).catch(() => ""),
+      fetch("./avatar_bust.png").then((r) => r.blob()).then((b) => new Promise((res) => {
+        const fr = new FileReader();
+        fr.onload = () => res(String(fr.result || ""));
+        fr.readAsDataURL(b);
+      })).catch(() => "")
     ])
-      .then(([css, js, svg]) => {
+      .then(([css, js, svg, bustDataUrl]) => {
         const clone = document.documentElement.cloneNode(true);
         clone.querySelector('link[href="./styles.css"]')?.remove();
         clone.querySelector('link[href="./manifest.json"]')?.remove();
@@ -1141,6 +1455,10 @@
           const iconDataUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
           clone.querySelectorAll('img[src="./icon.svg"]').forEach((img) => img.setAttribute("src", iconDataUrl));
           clone.querySelectorAll('link[href="./icon.svg"]').forEach((lnk) => lnk.setAttribute("href", iconDataUrl));
+        }
+
+        if (bustDataUrl) {
+          js = js.replace("./avatar_bust.png", bustDataUrl);
         }
 
         const styleEl = document.createElement("style");
@@ -1220,8 +1538,9 @@
     applyTheme(state.theme);
     $("auth-name-input").value = state.profileName || "";
     $("api-key-input").value = state.apiKey || "";
-    $("text-model-input").value = state.textModel || "gemini-2.5-flash";
-    $("image-model-input").value = state.imageModel || "imagen-3.0-generate-002";
+    $("text-model-input").value = state.textModel || "gemini-3.5-flash-lite";
+    $("image-model-input").value = state.imageModel || "gemini-nano-banana-2.1";
+    if ($("video-model-input")) $("video-model-input").value = state.videoModel || "veo-3.1-generate-preview";
     $("persona-select").value = state.persona || "General Assistant";
     document.querySelectorAll("#tab-chat .filter-chip").forEach((c) => {
       c.classList.toggle("active", c.dataset.mode === state.modelMode);
@@ -1435,6 +1754,41 @@
     bindClick("header-fullscreen-btn", toggleFullscreen);
     bindClick("companion-fullscreen-btn", toggleFullscreen);
 
+    // Imagine Image/Video mode toggle & Veo controls
+    document.querySelectorAll("[data-media-mode]").forEach((b) => {
+      b.onclick = () => {
+        const mode = b.dataset.mediaMode;
+        document.querySelectorAll("[data-media-mode]").forEach((c) => c.classList.toggle("active", c === b));
+        $("imagine-image-panel")?.classList.toggle("hidden", mode !== "image");
+        $("imagine-video-panel")?.classList.toggle("hidden", mode !== "video");
+      };
+    });
+    bindClick("video-generate-btn", handleGenerateVideo);
+    bindClick("video-cancel-btn", () => { videoCancelled = true; });
+
+    // Folder & File Analysis controls
+    const filesIn = $("analyze-files-input");
+    if (filesIn) filesIn.onchange = (e) => { handlePickedFiles(e.target.files); e.target.value = ""; };
+    const folderIn = $("analyze-folder-input");
+    if (folderIn) folderIn.onchange = (e) => { handlePickedFiles(e.target.files); e.target.value = ""; };
+    bindClick("analyze-clear-btn", () => {
+      selectedFiles = [];
+      lastAnalysisText = "";
+      renderSelectedFiles();
+      $("analyze-result-card")?.classList.add("hidden");
+    });
+    document.querySelectorAll("[data-analyze-prompt]").forEach((b) => {
+      b.onclick = () => {
+        $("analyze-question-input").value = b.dataset.analyzePrompt;
+      };
+    });
+    bindClick("analyze-run-btn", handleAnalyzeFiles);
+    bindClick("analyze-read-btn", () => openReader("Analysis Reader", lastAnalysisText));
+    bindClick("analyze-copy-btn", () => lastAnalysisText && copyText(lastAnalysisText));
+    bindClick("analyze-download-btn", () => {
+      if (lastAnalysisText) downloadText(lastAnalysisText, "aether_analysis_report.md", "text/markdown");
+    });
+
     // Settings controls
     bindClick("header-settings-btn", () => {
       renderThemeList();
@@ -1443,8 +1797,11 @@
     $("settings-close-btn").onclick = () => $("settings-modal").classList.add("hidden");
     $("save-settings-btn").onclick = () => {
       state.apiKey = $("api-key-input").value.trim();
-      state.textModel = $("text-model-input").value.trim() || "gemini-2.5-flash";
-      state.imageModel = $("image-model-input").value.trim() || "imagen-3.0-generate-002";
+      state.textModel = $("text-model-input").value.trim().replace(/^models\//, "") || "gemini-3.5-flash-lite";
+      state.imageModel = $("image-model-input").value.trim().replace(/^models\//, "") || "gemini-nano-banana-2.1";
+      if ($("video-model-input")) {
+        state.videoModel = $("video-model-input").value.trim().replace(/^models\//, "") || "veo-3.1-generate-preview";
+      }
       if (!state.isGuest) persist();
       renderChat();
       $("settings-modal").classList.add("hidden");

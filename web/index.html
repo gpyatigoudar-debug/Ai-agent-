@@ -77,6 +77,7 @@
           <button class="nav-item active" data-tab="chat" type="button">Chat</button>
           <button class="nav-item" data-tab="imagine" type="button">Imagine</button>
           <button class="nav-item" data-tab="voice" type="button">Voice</button>
+          <button class="nav-item" data-tab="analyze" type="button">Analyze</button>
           <button class="nav-item" data-tab="vault" type="button">Vault</button>
           <button class="nav-item" data-tab="insights" type="button">Insights</button>
         </nav>
@@ -97,6 +98,7 @@
         <button class="nav-item active" data-tab="chat" type="button">Chat</button>
         <button class="nav-item" data-tab="imagine" type="button">Imagine</button>
         <button class="nav-item" data-tab="voice" type="button">Voice</button>
+        <button class="nav-item" data-tab="analyze" type="button">Analyze</button>
         <button class="nav-item" data-tab="vault" type="button">Vault</button>
         <button class="nav-item" data-tab="insights" type="button">Insights</button>
       </nav>
@@ -152,42 +154,82 @@
             <button class="btn btn-primary unlock-trigger" type="button">Unlock Full Workspace</button>
           </div>
           <div id="imagine-content" class="scroll-panel">
-            <div class="panel-card">
-              <label class="field-label" for="imagine-prompt">Describe your visual</label>
-              <textarea id="imagine-prompt" class="text-input" rows="3" placeholder="Minimalist obsidian studio desk with glowing cyan prism lamp, architectural lighting"></textarea>
-              <div class="control-row">
-                <div class="control-group">
-                  <span class="field-label">Aspect Ratio</span>
-                  <select id="imagine-ratio" class="compact-select">
-                    <option value="1:1">1:1</option>
-                    <option value="16:9">16:9</option>
-                    <option value="9:16">9:16</option>
-                    <option value="4:3">4:3</option>
-                    <option value="3:4">3:4</option>
-                  </select>
+            <div class="chip-strip inline-strip">
+              <button class="filter-chip active" data-media-mode="image" type="button">Create Image</button>
+              <button class="filter-chip" data-media-mode="video" type="button">Create Video</button>
+            </div>
+
+            <!-- Image Mode Panel -->
+            <div id="imagine-image-panel" class="stack-list">
+              <div class="panel-card">
+                <label class="field-label" for="imagine-prompt">Describe your visual</label>
+                <textarea id="imagine-prompt" class="text-input" rows="3" placeholder="Minimalist obsidian studio desk with glowing cyan prism lamp, architectural lighting"></textarea>
+                <div class="control-row">
+                  <div class="control-group">
+                    <span class="field-label">Aspect Ratio</span>
+                    <select id="imagine-ratio" class="compact-select">
+                      <option value="1:1">1:1</option>
+                      <option value="16:9">16:9</option>
+                      <option value="9:16">9:16</option>
+                      <option value="4:3">4:3</option>
+                      <option value="3:4">3:4</option>
+                    </select>
+                  </div>
+                  <div class="control-group">
+                    <span class="field-label">Resolution</span>
+                    <select id="imagine-size" class="compact-select">
+                      <option value="1K">1K</option>
+                      <option value="2K">2K</option>
+                    </select>
+                  </div>
                 </div>
-                <div class="control-group">
-                  <span class="field-label">Resolution</span>
-                  <select id="imagine-size" class="compact-select">
-                    <option value="1K">1K</option>
-                    <option value="2K">2K</option>
-                  </select>
-                </div>
+                <button id="imagine-generate-btn" class="btn btn-primary btn-block" type="button">Create Image with Gemini</button>
+                <p class="helper-text">Uses your Gemini API key and image model (default: gemini-nano-banana-2.1) configured in Themes &amp; Settings. You can also import local photos into the Vault and Live Chart.</p>
               </div>
-              <button id="imagine-generate-btn" class="btn btn-primary btn-block" type="button">Create Image with Gemini</button>
-              <p class="helper-text">Uses your Gemini API key and Imagen model configured in Themes &amp; Settings. You can also import local photos into the Vault and Live Chart.</p>
+              <div id="imagine-output" class="panel-card stage-card">
+                <p class="muted-center">Ready to render — images generated or imported appear here and in the Live Chart.</p>
+              </div>
+              <div class="row-between">
+                <h3 class="section-label">Image Gallery</h3>
+                <label class="btn btn-outline btn-sm file-btn">
+                  Import Image
+                  <input id="imagine-import-input" type="file" accept="image/*" hidden />
+                </label>
+              </div>
+              <div id="imagine-gallery" class="gallery-grid"></div>
             </div>
-            <div id="imagine-output" class="panel-card stage-card">
-              <p class="muted-center">Ready to render — images generated or imported appear here and in the Live Chart.</p>
+
+            <!-- Video Mode Panel (Veo 3.1) -->
+            <div id="imagine-video-panel" class="stack-list hidden">
+              <div class="panel-card">
+                <label class="field-label" for="video-prompt">Describe your video scene</label>
+                <textarea id="video-prompt" class="text-input" rows="3" placeholder="Smooth drone shot flying over a glowing neon city skyline at dusk, cinematic lighting"></textarea>
+                <div class="control-row">
+                  <div class="control-group">
+                    <span class="field-label">Aspect Ratio</span>
+                    <select id="video-ratio" class="compact-select">
+                      <option value="16:9">16:9 (Landscape)</option>
+                      <option value="9:16">9:16 (Vertical)</option>
+                    </select>
+                  </div>
+                  <div class="control-group">
+                    <span class="field-label">Resolution</span>
+                    <select id="video-resolution" class="compact-select">
+                      <option value="720p">720p</option>
+                      <option value="1080p">1080p</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="button-row">
+                  <button id="video-generate-btn" class="btn btn-primary flex-1" type="button">Create Video with Veo</button>
+                  <button id="video-cancel-btn" class="btn btn-outline hidden" type="button">Cancel</button>
+                </div>
+                <p class="helper-text">Uses your Gemini API key and video model (default: veo-3.1-generate-preview) via predictLongRunning. Video rendering usually takes 1–3 minutes.</p>
+              </div>
+              <div id="video-output" class="panel-card stage-card">
+                <p class="muted-center">Ready to render — generated MP4 videos play right here and save directly to your PC or phone.</p>
+              </div>
             </div>
-            <div class="row-between">
-              <h3 class="section-label">Image Gallery</h3>
-              <label class="btn btn-outline btn-sm file-btn">
-                Import Image
-                <input id="imagine-import-input" type="file" accept="image/*" hidden />
-              </label>
-            </div>
-            <div id="imagine-gallery" class="gallery-grid"></div>
           </div>
         </section>
 
@@ -233,6 +275,57 @@
                 <button id="mic-check-btn" class="btn btn-primary" type="button">Check Mic</button>
                 <button id="speaker-test-btn" class="btn btn-outline" type="button">Test Speaker</button>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ANALYZE VIEW (Folder & File Analysis) -->
+        <section id="tab-analyze" class="tab-view" aria-label="Folder and File Analysis">
+          <div class="scroll-panel">
+            <div class="panel-card">
+              <div class="row-between wrap-row">
+                <div>
+                  <h3>Folder &amp; File Analysis</h3>
+                  <p class="helper-text">Select one or more files, or pick an entire folder on your PC to inspect its structure and ask Gemini AI questions about its contents.</p>
+                </div>
+                <div class="button-row">
+                  <label class="btn btn-primary btn-sm file-btn">
+                    + Pick Files
+                    <input id="analyze-files-input" type="file" multiple hidden />
+                  </label>
+                  <label class="btn btn-outline btn-sm file-btn">
+                    + Pick Folder
+                    <input id="analyze-folder-input" type="file" webkitdirectory multiple hidden />
+                  </label>
+                  <button id="analyze-clear-btn" class="btn btn-ghost btn-sm" type="button">Clear</button>
+                </div>
+              </div>
+              <div id="analyze-summary" class="analyze-summary hidden"></div>
+              <div id="analyze-file-list" class="file-list-box hidden"></div>
+            </div>
+
+            <div class="panel-card">
+              <label class="field-label" for="analyze-question-input">What should AI analyze?</label>
+              <div class="chip-strip inline-strip">
+                <button class="filter-chip" data-analyze-prompt="Summarize what this folder/files contain and how everything fits together." type="button">Summarize</button>
+                <button class="filter-chip" data-analyze-prompt="Check these files for bugs, errors, security risks, or missing pieces." type="button">Find Bugs</button>
+                <button class="filter-chip" data-analyze-prompt="Extract the key facts, metrics, and action items from these files." type="button">Key Takeaways</button>
+                <button class="filter-chip" data-analyze-prompt="Explain how to run or improve this project based on these files." type="button">Explain &amp; Improve</button>
+              </div>
+              <textarea id="analyze-question-input" class="text-input" rows="2" placeholder="Ask anything about the selected folder or files…"></textarea>
+              <button id="analyze-run-btn" class="btn btn-primary btn-block" type="button">Analyze with Gemini AI</button>
+            </div>
+
+            <div id="analyze-result-card" class="panel-card hidden">
+              <div class="row-between wrap-row">
+                <h3>Analysis Result</h3>
+                <div class="button-row">
+                  <button id="analyze-read-btn" class="btn btn-tonal btn-sm" type="button">Read Aloud</button>
+                  <button id="analyze-copy-btn" class="btn btn-outline btn-sm" type="button">Copy</button>
+                  <button id="analyze-download-btn" class="btn btn-outline btn-sm" type="button">Download .md</button>
+                </div>
+              </div>
+              <div id="analyze-result-body" class="analysis-output"></div>
             </div>
           </div>
         </section>
@@ -391,13 +484,15 @@
       <div class="control-row">
         <div class="control-group">
           <label class="field-label" for="text-model-input">Text Model</label>
-          <input id="text-model-input" type="text" class="text-input" value="gemini-2.5-flash" />
+          <input id="text-model-input" type="text" class="text-input" value="gemini-3.5-flash-lite" />
         </div>
         <div class="control-group">
           <label class="field-label" for="image-model-input">Image Model</label>
-          <input id="image-model-input" type="text" class="text-input" value="imagen-3.0-generate-002" />
+          <input id="image-model-input" type="text" class="text-input" value="gemini-nano-banana-2.1" />
         </div>
       </div>
+      <label class="field-label" for="video-model-input">Video Model (Veo)</label>
+      <input id="video-model-input" type="text" class="text-input" value="veo-3.1-generate-preview" />
       <div class="button-row">
         <button id="save-settings-btn" class="btn btn-primary" type="button">Save Settings</button>
         <button id="switch-profile-btn" class="btn btn-outline" type="button">Switch / Sign Out</button>
