@@ -581,28 +581,64 @@
 
               <div class="control-row">
                 <div class="control-group flex-1">
-                  <span class="field-label">Singing Voice (All 24 Presets + Installed Device Voices)</span>
+                  <span class="field-label">Singing Engine (Clean Melody vs Harmony)</span>
+                  <select id="song-vocal-mode" class="compact-select">
+                    <option value="sing_clean" selected>🎶 Clean Singing Vocal (Zero Talking — Melody + Formants)</option>
+                    <option value="duet_choir">🎤 Duet + Chorus Choir Harmony (Zero Talking)</option>
+                    <option value="indian_gamaka">🪷 Indian Melody + Gamaka Glides (Zero Talking)</option>
+                    <option value="music_only">🎹 Instrumental Backing Only (Karaoke)</option>
+                    <option value="spoken_guide">🗣 Spoken Lyrics Guide + Music (Talks Words)</option>
+                  </select>
+                </div>
+                <div class="control-group">
+                  <span class="field-label">Singer Voice Type</span>
+                  <select id="song-register" class="compact-select">
+                    <option value="soprano" selected>Female Soprano (Sweet)</option>
+                    <option value="alto">Female Alto (Warm)</option>
+                    <option value="tenor">Male Tenor (Clear)</option>
+                    <option value="baritone">Male Baritone (Deep)</option>
+                    <option value="child">Child / Bright Youth</option>
+                    <option value="choir">Lush Mixed Choir</option>
+                  </select>
+                </div>
+                <div class="control-group hidden" id="song-tts-voice-wrap">
+                  <span class="field-label">Guide Voice</span>
                   <select id="song-voice-select" class="compact-select"></select>
                 </div>
+              </div>
+
+              <div class="control-row">
                 <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
                   <input id="song-fx-autotune" type="checkbox" checked />
-                  Melody Vocal Synth Lead (in .WAV)
+                  Pitch-Lock Lead + Harmony
                 </label>
                 <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
                   <input id="song-fx-reverb" type="checkbox" checked />
-                  Studio Hall Reverb
+                  Studio Hall Reverb &amp; Echo
                 </label>
               </div>
 
               <div class="button-row">
-                <button id="song-auto-melody-btn" class="btn btn-primary" type="button">🎵 Auto-Create Complete Melody Song</button>
+                <button id="song-auto-melody-btn" class="btn btn-primary" type="button">🎵 Auto-Create &amp; Sing Full Song</button>
                 <button id="song-write-btn" class="btn btn-outline" type="button">✨ Write Lyrics Only</button>
-                <button id="song-play-btn" class="btn btn-tonal" type="button">🎤 Sing Song Live</button>
+                <button id="song-play-btn" class="btn btn-tonal" type="button">▶ Sing / Play Song</button>
                 <button id="song-stop-btn" class="btn btn-outline hidden" type="button">⏹ Stop</button>
-                <button id="song-download-wav-btn" class="btn btn-outline" type="button">⬇ Download Song (.WAV)</button>
-                <button id="song-download-lyrics-btn" class="btn btn-ghost" type="button">Lyrics (.TXT)</button>
               </div>
-              <p class="helper-text">Free browser synthesis builds a real stereo 44.1 kHz .WAV track (chords, bass, drums, arpeggio &amp; vocal melody lead) and sings every lyric line live in your chosen voice with musical pitch contours &amp; 3D lip-sync. (Photorealistic human studio vocal cloning like Suno/Udio requires paid cloud GPU servers.)</p>
+
+              <div id="song-player-card" class="queue-box hidden" style="gap:8px;max-height:none;">
+                <div class="row-between wrap-row">
+                  <strong id="song-player-title" class="accent">Studio Master Track Ready</strong>
+                  <span id="song-player-meta" class="helper-text">44.1 kHz Stereo · Vocal + Music</span>
+                </div>
+                <audio id="song-audio-player" controls style="width:100%;height:38px;"></audio>
+                <div class="button-row wrap-row">
+                  <button id="song-download-wav-btn" class="btn btn-primary btn-sm" type="button">⬇ Full Song (.WAV)</button>
+                  <button id="song-download-inst-btn" class="btn btn-outline btn-sm" type="button">🎹 Instrumental (.WAV)</button>
+                  <button id="song-download-lrc-btn" class="btn btn-tonal btn-sm" type="button">⏱ Synced Lyrics (.LRC)</button>
+                  <button id="song-download-lyrics-btn" class="btn btn-ghost btn-sm" type="button">Lyrics (.TXT)</button>
+                </div>
+              </div>
+              <p class="helper-text">Clean Singing Mode builds real pitch-locked vocal formants (ah / eh / ee / oh / oo + syllable rhythm + vibrato + chorus harmony + full stereo band) directly from your lyrics in Kannada, Hindi, English, or any language — zero talking, and the exact singing vocal is baked straight into the downloadable .WAV file.</p>
             </div>
 
             <div class="song-stage-grid">
@@ -614,7 +650,7 @@
               <div class="panel-card">
                 <h3>Lyrics &amp; Live Karaoke</h3>
                 <div id="song-karaoke-box" class="karaoke-box">
-                  <p class="muted-center">Write lyrics from your script above (or paste your own lyrics below), then tap <strong>Sing Song Live</strong>!</p>
+                  <p class="muted-center">Tap <strong>Auto-Create &amp; Sing Full Song</strong> or write/paste your lyrics below, then hit Play!</p>
                 </div>
               </div>
             </div>
