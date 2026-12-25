@@ -1340,6 +1340,35 @@ requestAnimationFrame(loop);`
       end: () => endLiveCall(),
       isActive: () => callMode !== null
     };
+
+    window.AetherBuilder = {
+      saveProject: (folder, filesMap, openRelPath = "index.html") => {
+        const cleanFolder = String(folder || "games/my_game").replace(/^\/+|\/+$/g, "");
+        ensureFolderPath(cleanFolder);
+        let firstPath = "";
+        Object.entries(filesMap || {}).forEach(([rel, content]) => {
+          const full = `${cleanFolder}/${String(rel).replace(/^\/+/, "")}`;
+          vfs.files[full] = String(content ?? "");
+          if (!firstPath) firstPath = full;
+          if (pcDirHandle) writeFileToPc(full, vfs.files[full]).catch(() => {});
+        });
+        const target = `${cleanFolder}/${openRelPath}`;
+        activeFilePath = target in vfs.files ? target : (firstPath || activeFilePath);
+        saveVfs();
+        renderTree();
+        loadActiveFile();
+        return { folder: cleanFolder, activeFilePath };
+      },
+      getFolders: () => [...new Set(vfs.folders)].sort(),
+      previewFolder: (folder) => {
+        const merged = buildMergedHtml(folder);
+        if (merged && $("builder-preview-frame")) {
+          $("builder-preview-card")?.classList.remove("hidden");
+          $("builder-preview-frame").srcdoc = merged.html;
+        }
+        return merged;
+      }
+    };
   }
 
   if (document.readyState === "loading") {

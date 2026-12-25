@@ -130,8 +130,17 @@ object ExportShareHelper {
         val songJs = runCatching {
             context.assets.open("song_voices.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.getOrDefault("")
+        val songAiJs = runCatching {
+            context.assets.open("song_ai_models.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("")
         val s3dJs = runCatching {
             context.assets.open("studio_3d.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("")
+        val s3dAiJs = runCatching {
+            context.assets.open("studio_3d_ai.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("")
+        val gameGenJs = runCatching {
+            context.assets.open("game_gen.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.getOrDefault("")
         val svg = runCatching {
             context.assets.open("icon.svg").bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -154,7 +163,10 @@ object ExportShareHelper {
             .replace("""<script src="./app.js"></script>""", "<script>\n$jsWithAvatar\n</script>")
             .replace("""<script src="./studio_pro.js"></script>""", if (proJs.isNotBlank()) "<script>\n$proJs\n</script>" else "")
             .replace("""<script src="./song_voices.js"></script>""", if (songJs.isNotBlank()) "<script>\n$songJs\n</script>" else "")
+            .replace("""<script src="./song_ai_models.js"></script>""", if (songAiJs.isNotBlank()) "<script>\n$songAiJs\n</script>" else "")
             .replace("""<script src="./studio_3d.js"></script>""", if (s3dJs.isNotBlank()) "<script>\n$s3dJs\n</script>" else "")
+            .replace("""<script src="./studio_3d_ai.js"></script>""", if (s3dAiJs.isNotBlank()) "<script>\n$s3dAiJs\n</script>" else "")
+            .replace("""<script src="./game_gen.js"></script>""", if (gameGenJs.isNotBlank()) "<script>\n$gameGenJs\n</script>" else "")
 
         if (svg.isNotBlank()) {
             val encoded = android.util.Base64.encodeToString(

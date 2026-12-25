@@ -2725,7 +2725,10 @@
       fetch("./app.js").then((r) => r.text()),
       fetch("./studio_pro.js").then((r) => r.text()).catch(() => ""),
       fetch("./song_voices.js").then((r) => r.text()).catch(() => ""),
+      fetch("./song_ai_models.js").then((r) => r.text()).catch(() => ""),
       fetch("./studio_3d.js").then((r) => r.text()).catch(() => ""),
+      fetch("./studio_3d_ai.js").then((r) => r.text()).catch(() => ""),
+      fetch("./game_gen.js").then((r) => r.text()).catch(() => ""),
       fetch("./icon.svg").then((r) => r.text()).catch(() => ""),
       fetch("./avatar_bust.png").then((r) => r.blob()).then((b) => new Promise((res) => {
         const fr = new FileReader();
@@ -2733,14 +2736,17 @@
         fr.readAsDataURL(b);
       })).catch(() => "")
     ])
-      .then(([css, js, proJs, songJs, s3dJs, svg, bustDataUrl]) => {
+      .then(([css, js, proJs, songJs, songAiJs, s3dJs, s3dAiJs, gameGenJs, svg, bustDataUrl]) => {
         const clone = document.documentElement.cloneNode(true);
         clone.querySelector('link[href="./styles.css"]')?.remove();
         clone.querySelector('link[href="./manifest.json"]')?.remove();
         clone.querySelector('script[src="./app.js"]')?.remove();
         clone.querySelector('script[src="./studio_pro.js"]')?.remove();
         clone.querySelector('script[src="./song_voices.js"]')?.remove();
+        clone.querySelector('script[src="./song_ai_models.js"]')?.remove();
         clone.querySelector('script[src="./studio_3d.js"]')?.remove();
+        clone.querySelector('script[src="./studio_3d_ai.js"]')?.remove();
+        clone.querySelector('script[src="./game_gen.js"]')?.remove();
         clone.querySelector("#auth-gate")?.classList.remove("hidden");
         clone.querySelector("#app-shell")?.classList.add("hidden");
         clone.querySelector("#reader-modal")?.classList.add("hidden");
@@ -2778,10 +2784,28 @@
           clone.querySelector("body")?.appendChild(songEl);
         }
 
+        if (songAiJs) {
+          const songAiEl = document.createElement("script");
+          songAiEl.textContent = songAiJs;
+          clone.querySelector("body")?.appendChild(songAiEl);
+        }
+
         if (s3dJs) {
           const s3dEl = document.createElement("script");
           s3dEl.textContent = s3dJs;
           clone.querySelector("body")?.appendChild(s3dEl);
+        }
+
+        if (s3dAiJs) {
+          const s3dAiEl = document.createElement("script");
+          s3dAiEl.textContent = s3dAiJs;
+          clone.querySelector("body")?.appendChild(s3dAiEl);
+        }
+
+        if (gameGenJs) {
+          const ggEl = document.createElement("script");
+          ggEl.textContent = gameGenJs;
+          clone.querySelector("body")?.appendChild(ggEl);
         }
 
         downloadText("<!DOCTYPE html>\n" + clone.outerHTML, "AetherStudio_Website.html", "text/html;charset=utf-8");

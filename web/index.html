@@ -641,6 +641,57 @@
               <p class="helper-text">Clean Singing Mode builds real pitch-locked vocal formants (ah / eh / ee / oh / oo + syllable rhythm + vibrato + chorus harmony + full stereo band) directly from your lyrics in Kannada, Hindi, English, or any language — zero talking, and the exact singing vocal is baked straight into the downloadable .WAV file.</p>
             </div>
 
+            <!-- FREE OPEN-SOURCE REAL AI SINGING MODEL (ACE-Step / DiffRhythm / Local PC or Colab) -->
+            <div class="panel-card">
+              <div class="row-between wrap-row">
+                <div>
+                  <h3>🤖 Free Real AI Singing Models (Open-Source · $0)</h3>
+                  <p class="helper-text">Want <strong>real studio human-like singing vocals</strong> for FREE? Connect open-source <strong>ACE-Step 1.5</strong> (supports Kannada, Hindi, Tamil, Telugu, English &amp; 50+ languages) or <strong>DiffRhythm</strong> using a <strong>FREE Hugging Face token</strong> (no credit card!) — or download our launcher to run the model on your own PC / free Google Colab GPU.</p>
+                </div>
+                <a class="btn btn-outline btn-sm" href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener noreferrer">Get Free HF Token ↗</a>
+              </div>
+
+              <div class="control-row">
+                <div class="control-group flex-1">
+                  <span class="field-label">Real AI Singing Model</span>
+                  <select id="ai-song-engine" class="compact-select">
+                    <option value="acestep" selected>ACE-Step 1.5 (50+ Languages · Kannada / Hindi / English)</option>
+                    <option value="acestep15">ACE-Step v1.5 Mirror (Multilingual Singing)</option>
+                    <option value="diffrhythm">DiffRhythm (Fast Full-Length Lyrics-to-Song)</option>
+                    <option value="diffrhythm2">DiffRhythm 2 (High-Clarity Singing Vocals)</option>
+                    <option value="local">Local PC / Free Google Colab Server (http://localhost:8765)</option>
+                    <option value="custom">Custom Hugging Face Space URL…</option>
+                  </select>
+                </div>
+                <div class="control-group flex-1">
+                  <label class="field-label" for="ai-song-hf-token">Free Hugging Face Token (optional, stored only in browser)</label>
+                  <input id="ai-song-hf-token" type="password" class="text-input" placeholder="hf_xxxxxxxxxxxxxxxxxxxx" autocomplete="off" />
+                </div>
+              </div>
+
+              <div class="control-row hidden" id="ai-song-local-wrap">
+                <div class="control-group flex-1">
+                  <label class="field-label" for="ai-song-local-url">Local PC / Colab Server URL</label>
+                  <input id="ai-song-local-url" type="text" class="text-input" value="http://localhost:8765" />
+                </div>
+              </div>
+
+              <div class="control-row hidden" id="ai-song-custom-wrap">
+                <div class="control-group flex-1">
+                  <label class="field-label" for="ai-song-custom-url">Custom Space URL (ending in .hf.space)</label>
+                  <input id="ai-song-custom-url" type="text" class="text-input" placeholder="https://your-space.hf.space" />
+                </div>
+              </div>
+
+              <div class="button-row wrap-row">
+                <button id="ai-song-generate-btn" class="btn btn-primary" type="button">🚀 Generate Real AI-Sung Song (Free Model)</button>
+                <button id="ai-song-dl-btn" class="btn btn-tonal btn-sm hidden" type="button">⬇ Download Real AI Song</button>
+                <button id="ai-song-dl-server-btn" class="btn btn-outline btn-sm" type="button">⬇ Download Free PC / Colab Server (.py)</button>
+                <a id="ai-song-open-space-btn" class="btn btn-ghost btn-sm" href="https://huggingface.co/spaces/ACE-Step/ACE-Step" target="_blank" rel="noopener noreferrer">Open Free Model Space ↗</a>
+              </div>
+              <div id="ai-song-status" class="analysis-output hidden"></div>
+            </div>
+
             <div class="song-stage-grid">
               <div class="panel-card mini-avatar-call">
                 <canvas id="song-avatar-canvas" width="320" height="240" aria-label="Singing 3D avatar"></canvas>
@@ -667,6 +718,7 @@
           <div class="scroll-panel">
             <div class="chip-strip inline-strip">
               <button class="filter-chip active" data-s3d-sub="convert" type="button">2D → 3D Converter</button>
+              <button class="filter-chip" data-s3d-sub="promptgame" type="button">Prompt → Game</button>
               <button class="filter-chip" data-s3d-sub="models" type="button">3D Model Generator</button>
               <button class="filter-chip" data-s3d-sub="unity" type="button">Unity-Style 3D Scene</button>
             </div>
@@ -676,8 +728,8 @@
               <div class="panel-card">
                 <div class="row-between wrap-row">
                   <div>
-                    <h3>2D Image → Real 3D Model Converter</h3>
-                    <p class="helper-text">Turn any 2D photo (or your latest Imagine AI image) into a real rotatable 3D vertex mesh. Export <strong>.OBJ</strong> or <strong>.STL</strong> to open directly in <strong>Unity, Unreal Engine, or Blender</strong>.</p>
+                    <h3>Exact 2D Image → Solid 360° 3D Model</h3>
+                    <p class="helper-text">Converts your <strong>exact photo</strong> (tree, face, car, product) into a closed, hole-free 3D solid keeping true colors — zero missing center gaps! Export <strong>.GLB</strong>, <strong>.OBJ</strong>, or <strong>.STL</strong> for Blender, Unity &amp; Unreal.</p>
                   </div>
                   <div class="button-row">
                     <label class="btn btn-primary btn-sm file-btn">
@@ -687,29 +739,150 @@
                     <button id="s3d-use-latest-img-btn" class="btn btn-tonal btn-sm" type="button">Use Latest AI Image</button>
                   </div>
                 </div>
+
+                <!-- Engine Switch -->
+                <div class="chip-strip inline-strip" style="margin-top:4px;">
+                  <button class="filter-chip active" data-s3d-mode="balanced" type="button">Offline Exact Solid</button>
+                  <button class="filter-chip" data-s3d-mode="lowpoly" type="button">Low-Poly Fast</button>
+                  <button class="filter-chip" data-s3d-mode="high" type="button">High-Detail</button>
+                  <button class="filter-chip" data-s3d-mode="ai" type="button">Free AI 360° Model ($0)</button>
+                </div>
+
+                <!-- Free Open-Source Neural 3D AI Panel -->
+                <div id="s3d-ai-panel" class="s3d-ai-box hidden">
+                  <div class="row-between wrap-row">
+                    <div>
+                      <strong class="section-label accent">FREE OPEN-SOURCE 360° 3D AI (TRELLIS · HUNYUAN3D-2 · INSTANTMESH · TRIPOSR)</strong>
+                      <p class="helper-text">Generates truly unseen rear/side 360° angles from one photo at <strong>$0 cost</strong>. Direct browser calls may hit public GPU queues/CORS — use the free local Python server for zero limits.</p>
+                    </div>
+                  </div>
+                  <div class="control-row">
+                    <div class="control-group">
+                      <span class="field-label">3D AI Model Engine</span>
+                      <select id="s3d-ai-engine" class="compact-select">
+                        <option value="trellis">Microsoft TRELLIS (Best Full-Color .GLB)</option>
+                        <option value="hunyuan3d">Tencent Hunyuan3D-2 (Solid Mesh .GLB)</option>
+                        <option value="instantmesh">InstantMesh (Multi-View .OBJ/.GLB)</option>
+                        <option value="triposr">TripoSR (Fast Single-Photo 3D)</option>
+                        <option value="local">Local PC / Colab Server (localhost:8766)</option>
+                        <option value="custom">Custom Hugging Face Space URL</option>
+                      </select>
+                    </div>
+                    <div class="control-group">
+                      <span class="field-label">Free HF Token (Optional, shared with Song AI)</span>
+                      <input id="s3d-hf-token" type="password" class="text-input" placeholder="hf_... (optional)" autocomplete="off" />
+                    </div>
+                  </div>
+                  <div id="s3d-ai-local-wrap" class="control-group hidden">
+                    <span class="field-label">Local / Colab Server URL</span>
+                    <input id="s3d-ai-local-url" type="url" class="text-input" value="http://localhost:8766" />
+                  </div>
+                  <div id="s3d-ai-custom-wrap" class="control-group hidden">
+                    <span class="field-label">Custom Hugging Face 3D Space URL</span>
+                    <input id="s3d-ai-custom-url" type="url" class="text-input" placeholder="https://your-space.hf.space" />
+                  </div>
+                  <div class="button-row wrap-row">
+                    <button id="s3d-ai-generate-btn" class="btn btn-primary btn-sm" type="button">✨ Generate True 360° AI Mesh</button>
+                    <button id="s3d-ai-dl-server-btn" class="btn btn-tonal btn-sm" type="button">⬇ Download run_free_3d_ai.py</button>
+                    <a id="s3d-ai-open-space-btn" class="btn btn-outline btn-sm" href="https://huggingface.co/spaces/trellis-community/TRELLIS" target="_blank" rel="noopener">Open Space ↗</a>
+                    <button id="s3d-ai-dl-btn" class="btn btn-primary btn-sm hidden" type="button">⬇ Download Raw AI .GLB</button>
+                  </div>
+                  <div id="s3d-ai-status" class="helper-text hidden"></div>
+                </div>
+
+                <!-- Sliders & Isolation Controls -->
                 <div class="control-row">
                   <div class="control-group slider-row">
-                    <label for="s3d-depth-slider">3D Depth Strength: <strong id="s3d-depth-val">1.6</strong></label>
-                    <input id="s3d-depth-slider" type="range" min="0.3" max="3.8" step="0.1" value="1.6" />
+                    <label for="s3d-bg-slider">Cutout Bg Removal: <strong id="s3d-bg-val">36</strong></label>
+                    <input id="s3d-bg-slider" type="range" min="10" max="95" step="1" value="36" />
                   </div>
                   <div class="control-group slider-row">
-                    <label for="s3d-res-slider">Mesh Detail: <strong id="s3d-res-val">36</strong></label>
-                    <input id="s3d-res-slider" type="range" min="18" max="54" step="2" value="36" />
+                    <label for="s3d-depth-slider">3D Volume Depth: <strong id="s3d-depth-val">1.6</strong></label>
+                    <input id="s3d-depth-slider" type="range" min="0.4" max="3.6" step="0.1" value="1.6" />
                   </div>
+                  <div class="control-group slider-row">
+                    <label for="s3d-smooth-slider">Smoothness: <strong id="s3d-smooth-val">68%</strong></label>
+                    <input id="s3d-smooth-slider" type="range" min="10" max="100" step="2" value="68" />
+                  </div>
+                  <div class="control-group slider-row">
+                    <label for="s3d-res-slider">Mesh Detail: <strong id="s3d-res-val">32</strong></label>
+                    <input id="s3d-res-slider" type="range" min="16" max="48" step="2" value="32" />
+                  </div>
+                </div>
+                <div class="button-row wrap-row">
+                  <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                    <input id="s3d-fill-holes-check" type="checkbox" checked /> Fill Center Holes (No Missing Middle)
+                  </label>
                   <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
                     <input id="s3d-wireframe-check" type="checkbox" /> Wireframe
                   </label>
                   <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
                     <input id="s3d-autospin-check" type="checkbox" checked /> Auto-Rotate
                   </label>
+                  <span id="s3d-mesh-stats" class="s3d-stats-pill">SOLID · NO GAPS</span>
                 </div>
-                <div class="s3d-viewport-wrap">
-                  <canvas id="s3d-convert-canvas" width="760" height="400" aria-label="Interactive 2D to 3D mesh viewport — drag to rotate"></canvas>
+
+                <!-- Side-by-side Mask Preview + Main Interactive 3D Viewport -->
+                <div class="s3d-top-grid">
+                  <div class="s3d-viewport-wrap">
+                    <canvas id="s3d-mask-canvas" width="320" height="190" aria-label="Original photo versus isolated cutout preview"></canvas>
+                    <p class="helper-text" style="text-align:center;margin-top:6px;">Drag main view to orbit 360° · Scroll to zoom</p>
+                  </div>
+                  <div class="s3d-viewport-wrap">
+                    <canvas id="s3d-convert-canvas" width="760" height="400" aria-label="Interactive 2D to 3D mesh viewport — drag to rotate"></canvas>
+                  </div>
                 </div>
-                <div class="button-row">
-                  <button id="s3d-export-obj-btn" class="btn btn-primary btn-sm" type="button">⬇ Export .OBJ (Unity / Unreal / Blender)</button>
+
+                <div class="button-row wrap-row">
+                  <button id="s3d-export-glb-btn" class="btn btn-primary btn-sm" type="button">⬇ Export .GLB (Full-Color glTF 2.0)</button>
+                  <button id="s3d-export-obj-btn" class="btn btn-outline btn-sm" type="button">⬇ Export .OBJ (Unity / Unreal / Blender)</button>
                   <button id="s3d-export-stl-btn" class="btn btn-outline btn-sm" type="button">⬇ Export .STL (3D Print)</button>
                   <button id="s3d-send-to-scene-btn" class="btn btn-tonal btn-sm" type="button">➕ Send to 3D Game Scene</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Two-Stage Prompt-to-Game Studio -->
+            <div id="s3d-sub-promptgame" class="stack-list hidden">
+              <div class="panel-card">
+                <div class="row-between wrap-row">
+                  <div>
+                    <h3>Prompt → Playable Game Studio (3D &amp; 2D)</h3>
+                    <p class="helper-text">Describe any game in <strong>English, Kannada, Kanglish, or Hindi</strong>. We analyze your rules first, save real multi-file code to <strong>Builder</strong>, and launch your playable game immediately!</p>
+                  </div>
+                </div>
+                <div class="chip-strip inline-strip">
+                  <button class="filter-chip" data-pg-example="3D car racing game on sunset highway dodge traffic collect gold coins" type="button">🏎 3D Car Racing</button>
+                  <button class="filter-chip" data-pg-example="2D space rocket shooter battle aliens and collect power stars" type="button">🚀 Space Shooter</button>
+                  <button class="filter-chip" data-pg-example="ಕಾಡಿನಲ್ಲಿ ಹಣ್ಣು ಸಂಗ್ರಹಿಸುವ 3D ಗೇಮ್ ಮಾಡಿ ವೇಗವಾಗಿ ಓಡಿ" type="button">🌳 ಕನ್ನಡ Forest 3D</button>
+                  <button class="filter-chip" data-pg-example="2D sky jumper platformer collect gems avoid red spikes" type="button">🦘 Platformer</button>
+                  <button class="filter-chip" data-pg-example="ಕ್ಯಾಚ್ ಫ್ರೂಟ್ಸ್ ಮ್ಯಾಂಗೋ ಕಾಯಿನ್ಸ್ 2D ಗೇಮ್" type="button">🥭 Fruit Catcher</button>
+                </div>
+                <textarea id="pg-prompt-input" class="text-input" rows="3" placeholder="Example: Make a 3D racing game where my converted car dodges traffic and collects coins… (or write in Kannada / Hindi!)"></textarea>
+                <div class="button-row wrap-row" style="align-items:center;">
+                  <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                    <input id="pg-use-converted-check" type="checkbox" checked /> Use My Converted 3D Model Inside Game (for 3D games)
+                  </label>
+                  <button id="pg-generate-btn" class="btn btn-primary btn-sm" type="button">🚀 Create &amp; Play Game Now</button>
+                </div>
+                <div id="pg-status" class="helper-text hidden"></div>
+
+                <!-- Auto-Analysis Summary Strip -->
+                <div id="pg-analysis-card" class="s3d-ai-box hidden">
+                  <strong class="section-label accent">GAME ANALYSIS SPEC</strong>
+                  <div id="pg-analysis-grid" class="pg-spec-grid"></div>
+                  <p id="pg-analysis-goal" class="helper-text"></p>
+                </div>
+
+                <!-- Immediate Playable Game Preview -->
+                <div id="pg-stage-wrap" class="stack-list hidden">
+                  <div class="button-row wrap-row">
+                    <button id="pg-restart-btn" class="btn btn-tonal btn-sm" type="button">↻ Restart Game</button>
+                    <button id="pg-open-builder-btn" class="btn btn-outline btn-sm" type="button">📁 Open Files in Builder</button>
+                    <button id="pg-download-html-btn" class="btn btn-primary btn-sm" type="button">⬇ Download Game (.HTML)</button>
+                    <button id="pg-export-unity-btn" class="btn btn-outline btn-sm" type="button">Unity C# (.cs)</button>
+                  </div>
+                  <iframe id="pg-game-iframe" class="game-iframe" sandbox="allow-scripts allow-same-origin" title="Playable generated game preview"></iframe>
                 </div>
               </div>
             </div>
@@ -720,7 +893,7 @@
                 <div class="row-between wrap-row">
                   <div>
                     <h3>3D Model Generator &amp; Library</h3>
-                    <p class="helper-text">Choose any 3D model preset, customize color &amp; scale, spin 360°, export real <strong>.OBJ</strong>, or drop directly into the playable 3D Game Scene.</p>
+                    <p class="helper-text">Choose any 3D model preset, customize color &amp; scale, spin 360°, export real <strong>.GLB</strong> or <strong>.OBJ</strong>, or drop directly into the playable 3D Game Scene.</p>
                   </div>
                 </div>
                 <div class="control-row">
@@ -744,6 +917,7 @@
                     <input id="s3d-model-color" type="color" value="#22D3EE" class="compact-select" style="height:40px;padding:4px;" />
                   </div>
                   <button id="s3d-model-add-scene-btn" class="btn btn-primary btn-sm" type="button">➕ Add to 3D Game Scene</button>
+                  <button id="s3d-model-export-glb-btn" class="btn btn-tonal btn-sm" type="button">⬇ Download .GLB</button>
                   <button id="s3d-model-export-obj-btn" class="btn btn-outline btn-sm" type="button">⬇ Download .OBJ</button>
                 </div>
                 <div class="s3d-viewport-wrap">
@@ -1201,6 +1375,8 @@
       </div>
       <label class="field-label" for="video-model-input">Video Model (Veo)</label>
       <input id="video-model-input" type="text" class="text-input" value="veo-3.1-generate-preview" />
+      <label class="field-label" for="hf-token-input">Free Hugging Face Token (Real AI Singing Models — Optional, $0)</label>
+      <input id="hf-token-input" type="password" class="text-input" placeholder="hf_... (get free at huggingface.co/settings/tokens)" autocomplete="off" />
       <div class="button-row">
         <button id="save-settings-btn" class="btn btn-primary" type="button">Save Settings</button>
         <button id="switch-profile-btn" class="btn btn-outline" type="button">Switch / Sign Out</button>
@@ -1214,6 +1390,9 @@
   <script src="./app.js"></script>
   <script src="./studio_pro.js"></script>
   <script src="./song_voices.js"></script>
+  <script src="./song_ai_models.js"></script>
   <script src="./studio_3d.js"></script>
+  <script src="./studio_3d_ai.js"></script>
+  <script src="./game_gen.js"></script>
 </body>
 </html>
