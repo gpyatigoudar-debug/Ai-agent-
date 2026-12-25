@@ -186,6 +186,96 @@
     }
   }
 
+  function langToBcp47(langName) {
+    const k = String(langName || "").toLowerCase().trim();
+    const map = {
+      kannada: "kn-IN", hindi: "hi-IN", tamil: "ta-IN", telugu: "te-IN",
+      malayalam: "ml-IN", bengali: "bn-IN", marathi: "mr-IN", gujarati: "gu-IN",
+      punjabi: "pa-IN", urdu: "ur-IN", odia: "or-IN", assamese: "as-IN",
+      nepali: "ne-NP", sinhala: "si-LK", sanskrit: "sa-IN", spanish: "es-ES",
+      french: "fr-FR", german: "de-DE", italian: "it-IT", portuguese: "pt-BR",
+      dutch: "nl-NL", russian: "ru-RU", ukrainian: "uk-UA", polish: "pl-PL",
+      turkish: "tr-TR", arabic: "ar-SA", persian: "fa-IR", hebrew: "he-IL",
+      "chinese (simplified)": "zh-CN", "chinese (traditional)": "zh-TW",
+      japanese: "ja-JP", korean: "ko-KR", thai: "th-TH", vietnamese: "vi-VN",
+      indonesian: "id-ID", malay: "ms-MY", filipino: "fil-PH", swahili: "sw-KE",
+      greek: "el-GR", swedish: "sv-SE", norwegian: "nb-NO", danish: "da-DK",
+      finnish: "fi-FI", czech: "cs-CZ", hungarian: "hu-HU", romanian: "ro-RO"
+    };
+    if (!k || k === "auto") return navigator.language || "en-IN";
+    if (k.includes("english")) return "en-IN";
+    return map[k] || navigator.language || "en-IN";
+  }
+
+  function showLiveObjectBadge(name) {
+    const badge = $("livecam-object-badge");
+    if (!badge) return;
+    if (!name) {
+      badge.classList.add("hidden");
+      badge.textContent = "";
+      return;
+    }
+    badge.textContent = `🔍 ${name}`;
+    badge.classList.remove("hidden");
+  }
+
+  function parseObjectTag(reply) {
+    const m = String(reply || "").match(/^\s*OBJECT:\s*([^|\n]+?)(?:\s*\|\s*DETAIL:\s*([\s\S]*))?$/i);
+    if (!m) return { objectName: "", cleanReply: reply };
+    const objectName = m[1].trim();
+    const detail = (m[2] || "").trim();
+    return { objectName, cleanReply: detail || objectName };
+  }
+
+  async function identifyLiveObject() {
+    if (camBusy) return;
+    if (!camStream) {
+      const ok = await startCamera();
+      if (!ok) return;
+      await new Promise((r) => setTimeout(r, 450));
+    }
+    const frame = captureCameraFrame();
+    if (!frame) {
+      toast("Waiting for camera video frame — try again in a second.");
+      return;
+    }
+    camBusy = true;
+    const capEl = $("livecam-caption");
+    if (capEl) {
+      capEl.classList.remove("hidden");
+      capEl.textContent = "Scanning object in camera…";
+    }
+    showLiveObjectBadge("Scanning…");
+    try {
+      const activeLang = bridge().getAiLanguage?.() || "auto";
+      const langClause = activeLang && activeLang !== "auto"
+        ? ` Reply strictly in ${activeLang}.`
+        : " Reply in the user's selected/default language (supports Kannada, English, Kanglish, Hindi, and all world languages).";
+      const identityRule = bridge().getCreatorIdentityRule?.() || "Your creator is Likhith MP, born on 25/12/2026.";
+      const res = await callGeminiMultimodal(
+        "Identify the main object shown in this camera frame. Format strictly as ONE line:\nOBJECT: <short object name> | DETAIL: <1-2 clear sentences explaining what it is>." + langClause,
+        frame,
+        `You are Aether live camera object analyzer. ${identityRule}`
+      );
+      const { objectName, cleanReply } = parseObjectTag(res);
+      const label = objectName || cleanReply.split(/[.,\n]/)[0].slice(0, 36);
+      showLiveObjectBadge(label);
+      if (capEl) capEl.textContent = `${label} — ${cleanReply}`;
+      appendCamLog("Object ID", `${label}\n${cleanReply}`);
+      if ($("livecam-speak-check")?.checked) {
+        const spokenLang = bridge().detectScriptLangPrefix?.(cleanReply) || activeLang;
+        bridge().speak?.(cleanReply, null, { lang: spokenLang });
+      }
+      toast(`Detected: ${label}`);
+    } catch (err) {
+      showLiveObjectBadge("");
+      if (capEl) capEl.textContent = err.message;
+      toast(err.message);
+    } finally {
+      camBusy = false;
+    }
+  }
+
   async function askLiveCamera(questionText = "", fromVoiceCall = false, expectedGen = null) {
     if (camBusy) return;
     const activeGen = expectedGen === null ? callGen : expectedGen;
@@ -199,7 +289,7 @@
 
     const q = (questionText || $("livecam-input")?.value || "").trim() ||
       (frame
-        ? "Look at this live camera view and describe clearly what you see in 1-2 short natural sentences."
+        ? "Look at this live camera view, name the main object clearly, and describe what you see in 1-2 short natural sentences."
         : "");
     if (!q) return;
     if (!fromVoiceCall && $("livecam-input")) $("livecam-input").value = "";
@@ -217,32 +307,41 @@
 
     try {
       const activeLang = bridge().getAiLanguage?.() || "auto";
+      const detectedFromQ = bridge().detectScriptLangPrefix?.(q) || "";
       const langClause = activeLang && activeLang !== "auto"
-        ? ` Always speak and write your reply strictly in ${activeLang}.`
-        : " Match the language the user speaks in (supports every world language).";
+        ? ` Always understand and reply strictly in ${activeLang} (same script & style).`
+        : " CRITICAL: Automatically detect the exact language/mix the user speaks (Kannada -> Kannada script, English -> English, Kannada+English/Kanglish -> Kanglish, Hindi -> Hindi, etc.) and reply in THAT exact same language/mix.";
+      const identityRule = bridge().getCreatorIdentityRule?.() || "If asked who created you, say Likhith MP. If asked when you were born/created, say 25/12/2026.";
+      const objHint = frame ? " If a clear object is visible, start with 'OBJECT: <short name> | DETAIL: <your spoken reply>'." : "";
       const sysPrompt = (frame
         ? "You are Aether, talking live in a real-time Camera-to-Voice phone call. You can see the user's live camera frame on every turn. Answer naturally, warmly, and concisely in 1-3 short spoken sentences (no markdown bullets)."
-        : "You are Aether, talking live in a real-time Voice-to-Voice phone call. Answer naturally, warmly, and concisely in 1-3 short spoken sentences (no markdown bullets).") + langClause;
+        : "You are Aether, talking live in a real-time Voice-to-Voice phone call. Answer naturally, warmly, and concisely in 1-3 short spoken sentences (no markdown bullets).")
+        + ` ${identityRule}` + langClause + objHint;
 
-      const reply = await callGeminiConversation(q, callHistory, frame, sysPrompt);
+      const rawReply = await callGeminiConversation(q, callHistory, frame, sysPrompt);
       if (fromVoiceCall && (!callMode || activeGen !== callGen)) return;
+
+      const { objectName, cleanReply } = parseObjectTag(rawReply);
+      if (objectName) showLiveObjectBadge(objectName);
+      const reply = cleanReply || rawReply;
 
       callHistory.push({ role: "user", text: q }, { role: "model", text: reply });
       if (callHistory.length > 16) callHistory = callHistory.slice(-16);
 
-      if (capEl) capEl.textContent = reply;
-      appendCamLog(frame ? "Aether Vision" : "Aether Voice", reply);
+      if (capEl) capEl.textContent = objectName ? `${objectName} — ${reply}` : reply;
+      appendCamLog(frame ? "Aether Vision" : "Aether Voice", objectName ? `[${objectName}] ${reply}` : reply);
 
       const shouldSpeak = fromVoiceCall || Boolean($("livecam-speak-check")?.checked);
       if (shouldSpeak) {
         if (fromVoiceCall && callMode) {
           setCallUi("speaking", "Speaking aloud… tap Interrupt to speak anytime.");
         }
+        const replyLang = bridge().detectScriptLangPrefix?.(reply) || detectedFromQ || activeLang;
         bridge().speak?.(reply, () => {
           if (fromVoiceCall && callMode && activeGen === callGen) {
             startCallListen(activeGen);
           }
-        });
+        }, { lang: replyLang });
       } else if (fromVoiceCall && callMode && activeGen === callGen) {
         startCallListen(activeGen);
       }
@@ -270,7 +369,7 @@
     stopRecognitionOnly();
     let gotResult = false;
     const recog = new SR();
-    recog.lang = navigator.language || "en-US";
+    recog.lang = langToBcp47(bridge().getAiLanguage?.() || "auto");
     recog.continuous = false;
     recog.interimResults = false;
     camRecog = recog;
@@ -357,6 +456,7 @@
   function interruptLiveCall() {
     if (!callMode) return;
     callGen++;
+    bridge().stopSpeaking?.();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     stopRecognitionOnly();
     camBusy = false;
@@ -367,11 +467,13 @@
     callGen++;
     callMode = null;
     stopRecognitionOnly();
+    bridge().stopSpeaking?.();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     if (callStartedCamera) {
       stopCamera(true);
       callStartedCamera = false;
     }
+    showLiveObjectBadge("");
     setCallUi("idle", "Hands-free mode automatically listens → thinks → speaks → listens again.");
     if ($("livecam-caption")) $("livecam-caption").textContent = "Call ended.";
     toast("Live Call ended.");
@@ -386,7 +488,7 @@
     if (!SR) { toast("Voice dictation unavailable in this browser."); return; }
     if (camRecog) { stopRecognitionOnly(); return; }
     const recog = new SR();
-    recog.lang = navigator.language || "en-US";
+    recog.lang = langToBcp47(bridge().getAiLanguage?.() || "auto");
     camRecog = recog;
     recog.onresult = (ev) => {
       const spoken = ev.results?.[0]?.[0]?.transcript || "";
@@ -885,6 +987,78 @@ requestAnimationFrame(loop);`
     }
   }
 
+  // ---------- 3B. ONE-TAP SOFTWARE BLUEPRINTS ----------
+  const BLUEPRINTS = {
+    instagram: {
+      title: "Instagram Feed App",
+      folder: "apps/instagram",
+      files: {
+        "index.html": `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>InstaStudio</title><link rel="stylesheet" href="./style.css"/></head><body><header><h1>📸 InstaStudio</h1><label class="btn">+ Upload Post<input id="photoIn" type="file" accept="image/*" hidden/></label></header><div class="stories" id="stories"></div><div class="composer"><input id="capIn" placeholder="Write a caption for your new post…"/><button id="postBtn">Post</button></div><main id="feed"></main><script src="./app.js"></script></body></html>`,
+        "style.css": `*{box-sizing:border-box;margin:0;padding:0}body{background:#090d16;color:#f8fafc;font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:12px}header{display:flex;justify-content:space-between;align-items:center;padding:8px 0 12px;border-bottom:1px solid #1e293b}h1{font-size:20px;background:linear-gradient(90deg,#f43f5e,#fb923c,#a855f7);-webkit-background-clip:text;color:transparent}.btn{background:#ec4899;color:#fff;padding:7px 14px;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer}.stories{display:flex;gap:10px;overflow-x:auto;padding:12px 0}.story{min-width:62px;text-align:center;font-size:11px;color:#cbd5e1}.ring{width:54px;height:54px;border-radius:50%;padding:2px;background:linear-gradient(135deg,#f43f5e,#f59e0b);margin:0 auto 4px;display:grid;place-items:center}.ring span{width:100%;height:100%;border-radius:50%;background:#1e293b;display:grid;place-items:center;font-weight:700}.composer{display:flex;gap:8px;margin-bottom:14px}.composer input{flex:1;padding:10px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#fff}.composer button{padding:0 16px;border-radius:10px;border:none;background:#22d3ee;color:#041016;font-weight:700;cursor:pointer}.post{background:#111827;border:1px solid #1e293b;border-radius:16px;margin-bottom:14px;overflow:hidden}.post-head{padding:10px 12px;font-weight:700;font-size:13px}.art{width:100%;height:260px;object-fit:cover;display:block}.art-grad{display:grid;place-items:center;font-size:48px}.actions{display:flex;gap:12px;padding:10px 12px 4px}.act{background:none;border:none;color:#f1f5f9;font-size:16px;cursor:pointer}.meta{padding:0 12px 10px;font-size:13px;color:#cbd5e1}.cmts{padding:0 12px 12px;display:flex;flex-direction:column;gap:4px}.cmt-row{display:flex;gap:6px;margin-top:6px}.cmt-row input{flex:1;padding:7px 9px;border-radius:8px;border:1px solid #334155;background:#090d16;color:#fff;font-size:12px}.cmt-row button{padding:0 10px;border-radius:8px;border:none;background:#38bdf8;color:#041016;font-weight:700;cursor:pointer}`,
+        "app.js": `const stories=['Likhith','Aether','Design','Music','Code','Games'];const sEl=document.getElementById('stories');stories.forEach(n=>{const d=document.createElement('div');d.className='story';const r=document.createElement('div');r.className='ring';const sp=document.createElement('span');sp.textContent=n[0];r.appendChild(sp);const lbl=document.createElement('div');lbl.textContent=n;d.append(r,lbl);sEl.appendChild(d)});let pendingImg='';document.getElementById('photoIn').onchange=e=>{const f=e.target.files[0];if(!f)return;const fr=new FileReader();fr.onload=()=>{pendingImg=fr.result};fr.readAsDataURL(f)};let posts=[{user:'likhith_mp',caption:'Built with Aether Studio! 🔥',likes:128,liked:false,bg:'linear-gradient(135deg,#0ea5e9,#6366f1)',emoji:'🚀',img:'',cmts:['Awesome UI!']},{user:'aether_ai',caption:'Kannada + English + Songs + 3D inside one studio.',likes:94,liked:false,bg:'linear-gradient(135deg,#ec4899,#f59e0b)',emoji:'🎵',img:'',cmts:['Super clean!']}];function render(){const f=document.getElementById('feed');f.textContent='';posts.forEach((p,idx)=>{const c=document.createElement('article');c.className='post';const h=document.createElement('div');h.className='post-head';h.textContent='@'+p.user;c.appendChild(h);if(p.img){const im=document.createElement('img');im.className='art';im.src=p.img;c.appendChild(im)}else{const box=document.createElement('div');box.className='art art-grad';box.style.background=p.bg;box.textContent=p.emoji;c.appendChild(box)}const a=document.createElement('div');a.className='actions';const lb=document.createElement('button');lb.className='act';lb.textContent=(p.liked?'❤️ ':'🤍 ')+p.likes;lb.onclick=()=>{p.liked=!p.liked;p.likes+=p.liked?1:-1;render()};a.appendChild(lb);c.appendChild(a);const m=document.createElement('div');m.className='meta';m.textContent=p.caption;c.appendChild(m);const cm=document.createElement('div');cm.className='cmts';p.cmts.forEach(t=>{const x=document.createElement('div');x.style.fontSize='12px';x.style.color='#94a3b8';x.textContent='• '+t;cm.appendChild(x)});const cr=document.createElement('div');cr.className='cmt-row';const ci=document.createElement('input');ci.placeholder='Add comment…';const cb=document.createElement('button');cb.textContent='Send';cb.onclick=()=>{if(!ci.value.trim())return;p.cmts.push(ci.value.trim());render()};cr.append(ci,cb);cm.appendChild(cr);c.appendChild(cm);f.appendChild(c)})}document.getElementById('postBtn').onclick=()=>{const txt=document.getElementById('capIn').value.trim();if(!txt&&!pendingImg)return;posts.unshift({user:'you',caption:txt||'New photo post',likes:1,liked:true,bg:'linear-gradient(135deg,#10b981,#06b6d4)',emoji:'✨',img:pendingImg,cmts:[]});pendingImg='';document.getElementById('capIn').value='';render()};render();`
+      }
+    },
+    youtube: {
+      title: "YouTube Video App",
+      folder: "apps/youtube",
+      files: {
+        "index.html": `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>TubeStudio</title><link rel="stylesheet" href="./style.css"/></head><body><header><h1>▶ TubeStudio</h1><input id="search" placeholder="Search videos…"/><label class="up">+ Open Video<input id="vidIn" type="file" accept="video/*" hidden/></label></header><section class="player"><div id="stage" class="stage"><video id="vid" controls class="hidden"></video><div id="mockScreen" class="mock">▶ Select any video below</div></div><div class="info"><div><h2 id="vTitle">Welcome to TubeStudio</h2><p id="vMeta">Created by Likhith MP · HD Player</p></div><button id="subBtn">Subscribe</button></div></section><main id="grid"></main><script src="./app.js"></script></body></html>`,
+        "style.css": `*{box-sizing:border-box;margin:0;padding:0}body{background:#0b0b0f;color:#f8fafc;font-family:system-ui,sans-serif;padding:12px}header{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}h1{font-size:19px;color:#ef4444}header input{flex:1;min-width:160px;padding:9px 14px;border-radius:999px;border:1px solid #334155;background:#18181f;color:#fff}.up{background:#ef4444;color:#fff;padding:8px 14px;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer}.player{background:#121218;border:1px solid #272734;border-radius:16px;overflow:hidden;margin-bottom:14px}.stage{width:100%;aspect-ratio:16/9;background:#020409;display:grid;place-items:center}.stage video{width:100%;height:100%}.hidden{display:none!important}.mock{font-size:20px;color:#cbd5e1;text-align:center;padding:20px}.info{display:flex;justify-content:space-between;align-items:center;padding:12px;gap:10px}.info p{font-size:12px;color:#94a3b8;margin-top:2px}#subBtn{background:#fff;color:#000;border:none;padding:8px 16px;border-radius:999px;font-weight:700;cursor:pointer}#subBtn.sub{background:#334155;color:#fff}#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}.card{background:#14141c;border:1px solid #272734;border-radius:12px;overflow:hidden;cursor:pointer}.thumb{height:110px;display:grid;place-items:center;font-size:32px;font-weight:700}.card h3{font-size:13px;padding:8px 10px 2px}.card p{font-size:11px;color:#94a3b8;padding:0 10px 10px}`,
+        "app.js": `const vids=[{title:'Build 3D Games with Unity & AI',ch:'Likhith MP Studio',views:'42K views',bg:'linear-gradient(135deg,#2563eb,#06b6d4)',ico:'🎮'},{title:'Kannada Melody Song Studio Demo',ch:'Aether Music',views:'88K views',bg:'linear-gradient(135deg,#ec4899,#a855f7)',ico:'🎵'},{title:'2D Photo to Real 3D Model Tutorial',ch:'3D Lab',views:'19K views',bg:'linear-gradient(135deg,#10b981,#0ea5e9)',ico:'🧊'},{title:'HTML CSS JS Compiler Walkthrough',ch:'Dev Hub',views:'31K views',bg:'linear-gradient(135deg,#f59e0b,#ef4444)',ico:'⚡'}];let sub=false;document.getElementById('subBtn').onclick=e=>{sub=!sub;e.target.textContent=sub?'Subscribed ✓':'Subscribe';e.target.classList.toggle('sub',sub)};document.getElementById('vidIn').onchange=e=>{const f=e.target.files[0];if(!f)return;const v=document.getElementById('vid');v.src=URL.createObjectURL(f);v.classList.remove('hidden');document.getElementById('mockScreen').classList.add('hidden');document.getElementById('vTitle').textContent=f.name;document.getElementById('vMeta').textContent='Local Video File · Playing Now';v.play()};function render(q=''){const g=document.getElementById('grid');g.textContent='';vids.filter(v=>v.title.toLowerCase().includes(q.toLowerCase())).forEach(v=>{const c=document.createElement('div');c.className='card';const t=document.createElement('div');t.className='thumb';t.style.background=v.bg;t.textContent=v.ico;const h=document.createElement('h3');h.textContent=v.title;const p=document.createElement('p');p.textContent=v.ch+' · '+v.views;c.append(t,h,p);c.onclick=()=>{document.getElementById('vid').classList.add('hidden');const m=document.getElementById('mockScreen');m.classList.remove('hidden');m.style.background=v.bg;m.textContent=v.ico+' Playing: '+v.title;document.getElementById('vTitle').textContent=v.title;document.getElementById('vMeta').textContent=v.ch+' · '+v.views};g.appendChild(c)})}document.getElementById('search').oninput=e=>render(e.target.value);render();`
+      }
+    },
+    whatsapp: {
+      title: "WhatsApp Chat App",
+      folder: "apps/whatsapp",
+      files: {
+        "index.html": `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>WhatsChat</title><link rel="stylesheet" href="./style.css"/></head><body><div class="app"><aside><h2>💬 WhatsChat</h2><div id="contacts"></div></aside><main><header id="chatHead">Likhith MP · Online</header><div id="msgs" class="msgs"></div><form id="f"><input id="in" placeholder="Type a message…"/><button>Send</button></form></main></div><script src="./app.js"></script></body></html>`,
+        "style.css": `*{box-sizing:border-box;margin:0;padding:0}body{background:#0b141a;color:#e9edef;font-family:system-ui,sans-serif;height:100vh}.app{display:grid;grid-template-columns:220px 1fr;height:100%}aside{background:#111b21;border-right:1px solid #222e35;padding:10px}aside h2{font-size:16px;color:#00a884;margin-bottom:10px}.ct{padding:10px;border-radius:10px;cursor:pointer;margin-bottom:4px;font-size:13px}.ct.active,.ct:hover{background:#202c33}main{display:flex;flex-direction:column;height:100%}header{padding:12px 16px;background:#202c33;font-weight:700;border-bottom:1px solid #2a3942}.msgs{flex:1;padding:14px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;background:#0b141a}.b{max-width:74%;padding:8px 12px;border-radius:12px;font-size:13px;line-height:1.4}.b.me{align-self:flex-end;background:#005c4b}.b.them{align-self:flex-start;background:#202c33}form{display:flex;gap:8px;padding:10px;background:#202c33}form input{flex:1;padding:10px 14px;border-radius:999px;border:none;background:#2a3942;color:#fff}form button{padding:0 18px;border-radius:999px;border:none;background:#00a884;color:#041510;font-weight:700;cursor:pointer}@media(max-width:600px){.app{grid-template-columns:1fr}aside{display:none}}`,
+        "app.js": `const data={'Likhith MP':[{w:'them',t:'Namaskara! Welcome to WhatsChat built in Aether Studio.'},{w:'me',t:'Super! Fast and clean UI.'}],'Friends Group':[{w:'them',t:'New 3D game ready to test?'}],'Music Team':[{w:'them',t:'Let us export the Kannada melody WAV!'}]};let cur='Likhith MP';function drawContacts(){const c=document.getElementById('contacts');c.textContent='';Object.keys(data).forEach(n=>{const d=document.createElement('div');d.className='ct'+(n===cur?' active':'');d.textContent='● '+n;d.onclick=()=>{cur=n;document.getElementById('chatHead').textContent=n+' · Online';drawContacts();drawMsgs()};c.appendChild(d)})}function drawMsgs(){const m=document.getElementById('msgs');m.textContent='';data[cur].forEach(x=>{const b=document.createElement('div');b.className='b '+x.w;b.textContent=x.t;m.appendChild(b)});m.scrollTop=m.scrollHeight}document.getElementById('f').onsubmit=e=>{e.preventDefault();const inp=document.getElementById('in');const v=inp.value.trim();if(!v)return;data[cur].push({w:'me',t:v});inp.value='';drawMsgs();setTimeout(()=>{data[cur].push({w:'them',t:'Got it: "'+v+'" ✓✓'});drawMsgs()},550)};drawContacts();drawMsgs();`
+      }
+    },
+    "whatsapp-ai": {
+      title: "WhatsApp AI Studio",
+      folder: "apps/whatsapp-ai",
+      files: {
+        "index.html": `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>WhatsApp AI Studio</title><link rel="stylesheet" href="./style.css"/></head><body><header><div><strong>🤖 WhatsApp AI Studio</strong><span>Creator: Likhith MP · Born 25/12/2026</span></div><select id="lang"><option value="auto">Auto (Kannada/EN)</option><option value="Kannada">ಕನ್ನಡ</option><option value="English">English</option></select></header><div class="keybar"><input id="key" type="password" placeholder="Optional: Gemini API key for live AI replies…"/></div><main id="msgs"></main><form id="f"><input id="in" placeholder="Message AI in Kannada, English, or Kanglish…"/><button>Send</button></form><script src="./app.js"></script></body></html>`,
+        "style.css": `*{box-sizing:border-box;margin:0;padding:0}body{background:#0b141a;color:#e9edef;font-family:system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:#1f2c33;gap:10px}header span{display:block;font-size:11px;color:#00a884}header select{background:#2a3942;color:#fff;border:1px solid #3c4d57;border-radius:8px;padding:6px}.keybar{padding:6px 12px;background:#111b21}.keybar input{width:100%;padding:7px 10px;border-radius:8px;border:1px solid #2a3942;background:#0b141a;color:#fff;font-size:12px}main{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px}.b{max-width:82%;padding:9px 13px;border-radius:12px;font-size:13.5px;white-space:pre-wrap;line-height:1.45}.me{align-self:flex-end;background:#005c4b}.ai{align-self:flex-start;background:#202c33}form{display:flex;gap:8px;padding:10px;background:#1f2c33}form input{flex:1;padding:10px 14px;border-radius:999px;border:none;background:#2a3942;color:#fff}form button{padding:0 18px;border-radius:999px;border:none;background:#00a884;color:#041510;font-weight:700;cursor:pointer}`,
+        "app.js": `const m=document.getElementById('msgs');function add(who,txt){const d=document.createElement('div');d.className='b '+who;d.textContent=txt;m.appendChild(d);m.scrollTop=m.scrollHeight}add('ai','Namaskara! I am WhatsApp AI Studio created by Likhith MP on 25/12/2026. Ask in Kannada, English, or Kanglish!');document.getElementById('f').onsubmit=async e=>{e.preventDefault();const inp=document.getElementById('in');const q=inp.value.trim();if(!q)return;inp.value='';add('me',q);const low=q.toLowerCase();const key=document.getElementById('key').value.trim();if(!key){if(low.includes('who')||low.includes('creator')||q.includes('ಯಾರು'))add('ai','Nannannu Likhith MP avaru 25/12/2026 randu create maadidaru! (Created by Likhith MP, born 25/12/2026.)');else if(low.includes('born')||low.includes('date')||q.includes('ಯಾವಾಗ'))add('ai','I was born on 25/12/2026.');else add('ai','Received: '+q+' — Add your Gemini API key above for full live AI conversations in every language!');return}try{const lang=document.getElementById('lang').value;const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({system_instruction:{parts:[{text:'Creator: Likhith MP, born 25/12/2026. Reply strictly in the same language/mix as user ('+lang+').'}]},contents:[{role:'user',parts:[{text:q}]}]})});const d=await r.json();add('ai',d?.candidates?.[0]?.content?.parts?.[0]?.text||d?.error?.message||'No reply.')}catch(err){add('ai','Error: '+err.message)}};`
+      }
+    },
+    "html-compiler": {
+      title: "HTML / CSS / JS Live Compiler",
+      folder: "apps/html-compiler",
+      files: {
+        "index.html": `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>HTML Live Compiler</title><link rel="stylesheet" href="./style.css"/></head><body><header><h1>⚡ HTML / CSS / JS Compiler</h1><div><button id="runBtn">▶ Run</button><button id="dlBtn">⬇ Download .HTML</button></div></header><div class="grid"><div class="editors"><label>HTML</label><textarea id="h"></textarea><label>CSS</label><textarea id="c"></textarea><label>JavaScript</label><textarea id="j"></textarea></div><div class="out"><div class="out-head">LIVE OUTPUT PREVIEW</div><iframe id="pv" sandbox="allow-scripts"></iframe></div></div><script src="./app.js"></script></body></html>`,
+        "style.css": `*{box-sizing:border-box;margin:0;padding:0}body{background:#070b14;color:#f1f5f9;font-family:system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#0f172a;border-bottom:1px solid #1e293b}h1{font-size:16px;color:#22d3ee}header button{margin-left:6px;padding:7px 14px;border-radius:8px;border:none;background:#22d3ee;color:#041016;font-weight:700;cursor:pointer}#dlBtn{background:#334155;color:#fff}.grid{flex:1;display:grid;grid-template-columns:1fr 1fr;min-height:0}.editors{display:flex;flex-direction:column;padding:8px;gap:4px;overflow-y:auto;border-right:1px solid #1e293b}label{font-size:11px;font-weight:700;color:#94a3b8;margin-top:4px}textarea{flex:1;min-height:110px;background:#020612;color:#e2e8f0;border:1px solid #1e293b;border-radius:8px;padding:8px;font-family:monospace;font-size:12px;resize:none}.out{display:flex;flex-direction:column;min-height:0}.out-head{padding:8px 12px;font-size:11px;font-weight:700;color:#34d399;background:#0b1220;border-bottom:1px solid #1e293b}iframe{flex:1;width:100%;border:none;background:#fff}@media(max-width:720px){.grid{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}`,
+        "app.js": `const h=document.getElementById('h'),c=document.getElementById('c'),j=document.getElementById('j'),pv=document.getElementById('pv');h.value='<div class="card">\\n  <h2>Hello World!</h2>\\n  <button id="btn">Click Me</button>\\n  <p id="cnt">Clicks: 0</p>\\n</div>';c.value='body{background:#090d16;color:#fff;font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0}\\n.card{text-align:center;padding:24px;border:1px solid #22d3ee;border-radius:16px}\\nbutton{background:#22d3ee;color:#041016;border:none;padding:10px 18px;border-radius:999px;font-weight:700;cursor:pointer}';j.value='let n=0;\\ndocument.getElementById("btn").onclick=()=>{\\n  n++;\\n  document.getElementById("cnt").textContent="Clicks: "+n;\\n};';function build(){return '<!DOCTYPE html><html><head><style>'+c.value+'</style></head><body>'+h.value+'<script>'+j.value+'<\\/script></body></html>'}function run(){pv.srcdoc=build()}let tm;['h','c','j'].forEach(id=>document.getElementById(id).addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(run,220)}));document.getElementById('runBtn').onclick=run;document.getElementById('dlBtn').onclick=()=>{const b=new Blob([build()],{type:'text/html'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='compiled_page.html';a.click()};run();`
+      }
+    }
+  };
+
+  function loadBlueprint(bpId) {
+    const bp = BLUEPRINTS[bpId];
+    if (!bp) return;
+    ensureFolderPath(bp.folder);
+    Object.entries(bp.files).forEach(([fname, code]) => {
+      vfs.files[`${bp.folder}/${fname}`] = code;
+      if (pcDirHandle) { writeFileToPc(`${bp.folder}/${fname}`, code).catch(() => {}); }
+    });
+    activeFilePath = `${bp.folder}/index.html`;
+    saveVfs();
+    renderTree();
+    loadActiveFile();
+    document.querySelector('[data-builder-sub="files"]')?.click();
+    const merged = buildMergedHtml(bp.folder);
+    if (merged) {
+      $("builder-preview-card")?.classList.remove("hidden");
+      $("builder-preview-title").textContent = `Live Preview · ${bp.title}`;
+      $("builder-preview-iframe").srcdoc = merged.html;
+      $("builder-preview-card")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    toast(`Built ${bp.title} in ${bp.folder}/ — live preview opened!`);
+  }
+
   // ---------- 4. CUSTOM AI AGENTS / MODEL PROFILES ----------
   let agents = [
     { id: "agt_game", name: "Game Architect AI", voice: "boy", model: "gemini-3.5-flash-lite", system: "You are an expert HTML5 Canvas game developer. Write concise, playable code." },
@@ -998,10 +1172,12 @@ requestAnimationFrame(loop);`
       camFacing = camFacing === "environment" ? "user" : "environment";
       if (camStream) startCamera();
     });
+    $("livecam-identify-btn")?.addEventListener("click", identifyLiveObject);
     $("livecam-ask-btn")?.addEventListener("click", () => askLiveCamera("", false));
     $("livecam-mic-btn")?.addEventListener("click", toggleCamMic);
     $("livecam-clear-btn")?.addEventListener("click", () => {
       callHistory = [];
+      showLiveObjectBadge("");
       if ($("livecam-log")) $("livecam-log").textContent = "";
     });
 
@@ -1131,6 +1307,11 @@ requestAnimationFrame(loop);`
         bridge().download?.(merged.html, `${activeGameId}.html`, "text/html;charset=utf-8");
         toast(`Downloaded ${activeGameId}.html!`);
       }
+    });
+
+    // One-Tap Software Blueprints (Instagram, YouTube, WhatsApp, WhatsApp AI Studio, HTML Compiler)
+    document.querySelectorAll("[data-blueprint]").forEach((btn) => {
+      btn.addEventListener("click", () => loadBlueprint(btn.dataset.blueprint));
     });
 
     // Custom AI Agents

@@ -79,6 +79,7 @@
           <button class="nav-item" data-tab="voice" type="button">Voice &amp; 3D</button>
           <button class="nav-item" data-tab="livecam" type="button">Live Call</button>
           <button class="nav-item" data-tab="song" type="button">Songs</button>
+          <button class="nav-item" data-tab="studio3d" type="button">3D &amp; Games</button>
           <button class="nav-item" data-tab="builder" type="button">Builder</button>
           <button class="nav-item" data-tab="analyze" type="button">Analyze</button>
           <button class="nav-item" data-tab="vault" type="button">Vault</button>
@@ -103,6 +104,7 @@
         <button class="nav-item" data-tab="voice" type="button">Voice &amp; 3D</button>
         <button class="nav-item" data-tab="livecam" type="button">Live Call</button>
         <button class="nav-item" data-tab="song" type="button">Songs</button>
+        <button class="nav-item" data-tab="studio3d" type="button">3D &amp; Games</button>
         <button class="nav-item" data-tab="builder" type="button">Builder</button>
         <button class="nav-item" data-tab="analyze" type="button">Analyze</button>
         <button class="nav-item" data-tab="vault" type="button">Vault</button>
@@ -473,13 +475,14 @@
               <div class="row-between wrap-row">
                 <div class="button-row">
                   <button id="livecam-start-btn" class="btn btn-outline btn-sm" type="button">Camera Only</button>
+                  <button id="livecam-identify-btn" class="btn btn-primary btn-sm" type="button">🔍 Identify Object</button>
                   <button id="livecam-flip-btn" class="btn btn-outline btn-sm" type="button">Flip Camera</button>
                   <button id="livecam-stop-btn" class="btn btn-ghost btn-sm hidden" type="button">Stop Cam</button>
                 </div>
                 <select id="livecall-lang-select" class="compact-select lang-select" aria-label="Live call reply language"></select>
                 <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
                   <input id="livecam-speak-check" type="checkbox" checked />
-                  Speak aloud (Active Voice)
+                  Speak aloud (Same Language)
                 </label>
               </div>
 
@@ -490,7 +493,8 @@
                 </div>
                 <div class="livecam-stage">
                   <video id="livecam-video" autoplay playsinline muted></video>
-                  <div id="livecam-placeholder" class="muted-center">Tap <strong>Start Voice-to-Voice Call</strong> to talk hands-free with the 3D avatar, or <strong>Start Camera-to-Voice Call</strong> to show things live while talking.</div>
+                  <div id="livecam-object-badge" class="object-badge hidden"></div>
+                  <div id="livecam-placeholder" class="muted-center">Tap <strong>Start Voice-to-Voice Call</strong> to talk hands-free with the 3D avatar, or <strong>Start Camera-to-Voice Call</strong> to show any object and hear its name &amp; explanation in your exact language (Kannada, English, Hindi &amp; more).</div>
                   <div id="livecam-caption" class="livecam-caption hidden"></div>
                 </div>
               </div>
@@ -591,7 +595,8 @@
               </div>
 
               <div class="button-row">
-                <button id="song-write-btn" class="btn btn-primary" type="button">✨ Write Song Lyrics from Script</button>
+                <button id="song-auto-melody-btn" class="btn btn-primary" type="button">🎵 Auto-Create Complete Melody Song</button>
+                <button id="song-write-btn" class="btn btn-outline" type="button">✨ Write Lyrics Only</button>
                 <button id="song-play-btn" class="btn btn-tonal" type="button">🎤 Sing Song Live</button>
                 <button id="song-stop-btn" class="btn btn-outline hidden" type="button">⏹ Stop</button>
                 <button id="song-download-wav-btn" class="btn btn-outline" type="button">⬇ Download Song (.WAV)</button>
@@ -621,6 +626,161 @@
           </div>
         </section>
 
+        <!-- 3D MODELS, 2D→3D CONVERTER & UNITY-STYLE GAME WORKBENCH -->
+        <section id="tab-studio3d" class="tab-view" aria-label="3D Studio and Unity Workbench">
+          <div class="scroll-panel">
+            <div class="chip-strip inline-strip">
+              <button class="filter-chip active" data-s3d-sub="convert" type="button">2D → 3D Converter</button>
+              <button class="filter-chip" data-s3d-sub="models" type="button">3D Model Generator</button>
+              <button class="filter-chip" data-s3d-sub="unity" type="button">Unity-Style 3D Scene</button>
+            </div>
+
+            <!-- 2D Image to 3D Mesh Converter -->
+            <div id="s3d-sub-convert" class="stack-list">
+              <div class="panel-card">
+                <div class="row-between wrap-row">
+                  <div>
+                    <h3>2D Image → Real 3D Model Converter</h3>
+                    <p class="helper-text">Turn any 2D photo (or your latest Imagine AI image) into a real rotatable 3D vertex mesh. Export <strong>.OBJ</strong> or <strong>.STL</strong> to open directly in <strong>Unity, Unreal Engine, or Blender</strong>.</p>
+                  </div>
+                  <div class="button-row">
+                    <label class="btn btn-primary btn-sm file-btn">
+                      Upload 2D Photo
+                      <input id="s3d-img-input" type="file" accept="image/*" hidden />
+                    </label>
+                    <button id="s3d-use-latest-img-btn" class="btn btn-tonal btn-sm" type="button">Use Latest AI Image</button>
+                  </div>
+                </div>
+                <div class="control-row">
+                  <div class="control-group slider-row">
+                    <label for="s3d-depth-slider">3D Depth Strength: <strong id="s3d-depth-val">1.6</strong></label>
+                    <input id="s3d-depth-slider" type="range" min="0.3" max="3.8" step="0.1" value="1.6" />
+                  </div>
+                  <div class="control-group slider-row">
+                    <label for="s3d-res-slider">Mesh Detail: <strong id="s3d-res-val">36</strong></label>
+                    <input id="s3d-res-slider" type="range" min="18" max="54" step="2" value="36" />
+                  </div>
+                  <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                    <input id="s3d-wireframe-check" type="checkbox" /> Wireframe
+                  </label>
+                  <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                    <input id="s3d-autospin-check" type="checkbox" checked /> Auto-Rotate
+                  </label>
+                </div>
+                <div class="s3d-viewport-wrap">
+                  <canvas id="s3d-convert-canvas" width="760" height="400" aria-label="Interactive 2D to 3D mesh viewport — drag to rotate"></canvas>
+                </div>
+                <div class="button-row">
+                  <button id="s3d-export-obj-btn" class="btn btn-primary btn-sm" type="button">⬇ Export .OBJ (Unity / Unreal / Blender)</button>
+                  <button id="s3d-export-stl-btn" class="btn btn-outline btn-sm" type="button">⬇ Export .STL (3D Print)</button>
+                  <button id="s3d-send-to-scene-btn" class="btn btn-tonal btn-sm" type="button">➕ Send to 3D Game Scene</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3D Model Generator -->
+            <div id="s3d-sub-models" class="stack-list hidden">
+              <div class="panel-card">
+                <div class="row-between wrap-row">
+                  <div>
+                    <h3>3D Model Generator &amp; Library</h3>
+                    <p class="helper-text">Choose any 3D model preset, customize color &amp; scale, spin 360°, export real <strong>.OBJ</strong>, or drop directly into the playable 3D Game Scene.</p>
+                  </div>
+                </div>
+                <div class="control-row">
+                  <div class="control-group">
+                    <span class="field-label">3D Model Type</span>
+                    <select id="s3d-preset-select" class="compact-select">
+                      <option value="robot">Sci-Fi Robot</option>
+                      <option value="car">Sports Car</option>
+                      <option value="spaceship">Starfighter Spaceship</option>
+                      <option value="castle">Castle Tower</option>
+                      <option value="tree">Crystal Tree</option>
+                      <option value="planet">Planet &amp; Rings</option>
+                      <option value="sword">Energy Sword</option>
+                      <option value="city">Mini Cyber City</option>
+                      <option value="egg">Dragon Crystal</option>
+                      <option value="cube">Bevel Tech Cube</option>
+                    </select>
+                  </div>
+                  <div class="control-group">
+                    <span class="field-label">Color Tint</span>
+                    <input id="s3d-model-color" type="color" value="#22D3EE" class="compact-select" style="height:40px;padding:4px;" />
+                  </div>
+                  <button id="s3d-model-add-scene-btn" class="btn btn-primary btn-sm" type="button">➕ Add to 3D Game Scene</button>
+                  <button id="s3d-model-export-obj-btn" class="btn btn-outline btn-sm" type="button">⬇ Download .OBJ</button>
+                </div>
+                <div class="s3d-viewport-wrap">
+                  <canvas id="s3d-model-canvas" width="760" height="380" aria-label="3D model preview — drag to orbit"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <!-- Unity-Style 3D Game Scene Workbench -->
+            <div id="s3d-sub-unity" class="stack-list hidden">
+              <div class="panel-card">
+                <div class="row-between wrap-row">
+                  <div>
+                    <h3>Unity-Style 3D Game Workbench</h3>
+                    <p class="helper-text">Build, import <strong>.OBJ</strong> models, inspect &amp; test-play right in your browser (WASD / Arrow keys). Export playable <strong>HTML5 3D Game</strong> or ready-to-use <strong>Unity C# script (.cs)</strong>.</p>
+                  </div>
+                  <div class="button-row">
+                    <label class="btn btn-outline btn-sm file-btn">
+                      Import .OBJ Model
+                      <input id="s3d-import-obj-input" type="file" accept=".obj,text/plain" hidden />
+                    </label>
+                    <select id="s3d-sky-select" class="compact-select">
+                      <option value="cyber">Sky: Cyber Night</option>
+                      <option value="sunset">Sky: Sunset Gold</option>
+                      <option value="space">Sky: Deep Space</option>
+                    </select>
+                    <button id="s3d-export-game-btn" class="btn btn-primary btn-sm" type="button">⬇ Export 3D Game (.HTML)</button>
+                    <button id="s3d-export-unity-cs-btn" class="btn btn-tonal btn-sm" type="button">Unity C# (.cs)</button>
+                  </div>
+                </div>
+
+                <div class="unity-grid">
+                  <div class="unity-side">
+                    <strong class="section-label accent">HIERARCHY</strong>
+                    <div id="s3d-hierarchy" class="file-tree"></div>
+                    <button id="s3d-add-cube-btn" class="btn btn-outline btn-sm btn-block" type="button">+ Add Object</button>
+                  </div>
+                  <div class="s3d-viewport-wrap">
+                    <canvas id="s3d-scene-canvas" width="640" height="380" aria-label="Unity-style playable 3D viewport"></canvas>
+                    <div class="button-row" style="justify-content:center;padding-top:6px;">
+                      <button id="s3d-ctrl-left" class="btn btn-outline btn-sm" type="button">◀</button>
+                      <button id="s3d-ctrl-fwd" class="btn btn-outline btn-sm" type="button">▲</button>
+                      <button id="s3d-ctrl-back" class="btn btn-outline btn-sm" type="button">▼</button>
+                      <button id="s3d-ctrl-right" class="btn btn-outline btn-sm" type="button">▶</button>
+                    </div>
+                  </div>
+                  <div class="unity-side">
+                    <strong class="section-label accent">INSPECTOR</strong>
+                    <label class="field-label">X / Y / Z Position</label>
+                    <div class="inspector-row">
+                      <input id="s3d-ins-x" type="number" step="0.3" class="text-input" />
+                      <input id="s3d-ins-y" type="number" step="0.3" class="text-input" />
+                      <input id="s3d-ins-z" type="number" step="0.3" class="text-input" />
+                    </div>
+                    <label class="field-label">Scale &amp; Color</label>
+                    <div class="inspector-row">
+                      <input id="s3d-ins-scale" type="number" step="0.1" min="0.2" max="5" class="text-input" />
+                      <input id="s3d-ins-color" type="color" class="text-input" style="padding:3px;height:38px;" />
+                    </div>
+                    <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                      <input id="s3d-ins-spin" type="checkbox" /> Spin Animation
+                    </label>
+                    <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                      <input id="s3d-ins-player" type="checkbox" /> Player Control (WASD)
+                    </label>
+                    <button id="s3d-ins-delete-btn" class="btn btn-ghost btn-sm btn-block" type="button">Remove Object</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- BUILDER, 3 DEMO GAMES & CUSTOM AI AGENTS VIEW -->
         <section id="tab-builder" class="tab-view" aria-label="Project Builder and Games">
           <div class="scroll-panel">
@@ -628,6 +788,23 @@
               <button class="filter-chip active" data-builder-sub="files" type="button">Files &amp; AI Queue</button>
               <button class="filter-chip" data-builder-sub="games" type="button">3 Demo Games</button>
               <button class="filter-chip" data-builder-sub="agents" type="button">AI Agents</button>
+            </div>
+
+            <!-- One-Tap App Blueprints -->
+            <div class="panel-card">
+              <div class="row-between wrap-row">
+                <div>
+                  <h3>One-Tap Software Blueprints</h3>
+                  <p class="helper-text">Instantly build working multi-file prototypes right inside your workspace &amp; preview/download them immediately.</p>
+                </div>
+              </div>
+              <div class="button-row wrap-row">
+                <button class="btn btn-tonal btn-sm" data-blueprint="instagram" type="button">📸 Instagram App</button>
+                <button class="btn btn-tonal btn-sm" data-blueprint="youtube" type="button">▶ YouTube App</button>
+                <button class="btn btn-tonal btn-sm" data-blueprint="whatsapp" type="button">💬 WhatsApp Chat</button>
+                <button class="btn btn-tonal btn-sm" data-blueprint="whatsapp-ai" type="button">🤖 WhatsApp AI Studio</button>
+                <button class="btn btn-primary btn-sm" data-blueprint="html-compiler" type="button">⚡ HTML / CSS / JS Compiler</button>
+              </div>
             </div>
 
             <!-- Sub-tab 1: Files & Multi-File AI Builder -->
@@ -1001,5 +1178,6 @@
   <script src="./app.js"></script>
   <script src="./studio_pro.js"></script>
   <script src="./song_voices.js"></script>
+  <script src="./studio_3d.js"></script>
 </body>
 </html>

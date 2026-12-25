@@ -130,6 +130,9 @@ object ExportShareHelper {
         val songJs = runCatching {
             context.assets.open("song_voices.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.getOrDefault("")
+        val s3dJs = runCatching {
+            context.assets.open("studio_3d.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("")
         val svg = runCatching {
             context.assets.open("icon.svg").bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.getOrDefault("")
@@ -151,6 +154,7 @@ object ExportShareHelper {
             .replace("""<script src="./app.js"></script>""", "<script>\n$jsWithAvatar\n</script>")
             .replace("""<script src="./studio_pro.js"></script>""", if (proJs.isNotBlank()) "<script>\n$proJs\n</script>" else "")
             .replace("""<script src="./song_voices.js"></script>""", if (songJs.isNotBlank()) "<script>\n$songJs\n</script>" else "")
+            .replace("""<script src="./studio_3d.js"></script>""", if (s3dJs.isNotBlank()) "<script>\n$s3dJs\n</script>" else "")
 
         if (svg.isNotBlank()) {
             val encoded = android.util.Base64.encodeToString(

@@ -16,11 +16,18 @@
     voice: ["Voice & 3D Avatar", () => "3D blue bust · 24 Presets + All OS Voices · Every Language"],
     livecam: ["Live Voice & Camera Call", () => "Hands-free 3D voice-to-voice & camera-to-voice conversation"],
     song: ["Song & Vocal Studio", () => "Script to full song lyrics · Multi-voice singing · Stereo .WAV export"],
-    builder: ["Builder, Games & Agents", () => "Multi-file AI queue · 3 demo games · Custom AI agents"],
+    builder: ["Builder, Games & Agents", () => "App blueprints (IG/YT/WA/HTML) · AI queue · 3 demo games"],
+    studio3d: ["3D Models & Unity Workbench", () => "2D→3D converter · 3D models · Playable Unity-style scene & .OBJ/.STL/.CS export"],
     analyze: ["Folder & File Analysis", () => "Pick files or a folder to analyze with Gemini AI"],
     vault: ["Local Vault", () => state.isGuest ? "Saving disabled in Guest Mode" : `${state.entries.length} saved · ${state.folders.length} folder(s)`],
     insights: ["Live Insights", () => "Live chart with embedded images · Customer Q&A"]
   };
+
+  const CREATOR_IDENTITY_RULE =
+    "Identity rules (follow strictly in whatever language the user speaks): " +
+    "Your creator is Likhith MP. You were born / created on 25/12/2026. " +
+    "If anyone asks who created you, who is your creator, who made you, or your owner, clearly answer that you were created by Likhith MP. " +
+    "If anyone asks when you were born, your birthday, or when you were created, clearly answer 25/12/2026.";
 
   const VOICE_PROFILES = {
     girl: { id: "girl", label: "Girl", tag: "Warm female", rate: 1.0, pitch: 1.24, preferFemale: true, sample: "Hi! I am the Girl voice. Watch my mouth move as I talk with you." },
@@ -258,8 +265,8 @@
     ];
     const langRule = state.aiLanguage && state.aiLanguage !== "auto"
       ? ` Always write your entire response natively in ${state.aiLanguage}.`
-      : " Reply in the same language the user writes in (support every world language naturally).";
-    const sysPrefix = `Persona: ${state.persona}. Mode: ${state.modelMode}.${langRule}`;
+      : " Detect the EXACT language or code-mix the user wrote in (for example: Kannada → reply in Kannada, English → English, Kannada-English / Kanglish → reply in natural Kanglish, Hindi → Hindi, Tamil → Tamil, etc.) and reply ONLY in that exact same language.";
+    const sysPrefix = `Persona: ${state.persona}. Mode: ${state.modelMode}. ${CREATOR_IDENTITY_RULE}${langRule}`;
     const body = {
       systemInstruction: { parts: [{ text: sysPrefix }] },
       contents
@@ -578,7 +585,7 @@
     if (typeof MediaRecorder === "undefined") {
       throw new Error("Your browser does not support video recording. Try Chrome or Edge.");
     }
-    const dims = ratio === "9:16" ? { w: 540, h: 960 } : ratio === "1:1" ? { w: 720, h: 720 } : { w: 960, h: 540 };
+    const dims = ratio === "9:16" ? { w: 720, h: 1280 } : ratio === "1:1" ? { w: 960, h: 960 } : { w: 1280, h: 720 };
     const styleKey = $("imagine-style")?.value || "cinematic";
     const planBox = $("video-plan-box");
     const effectiveScenes = videoSourceDataUrls.length > 0
@@ -797,7 +804,7 @@
     }
 
     const chunks = [];
-    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 2_800_000 });
+    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 5_000_000 });
     recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
 
     const particles = Array.from({ length: 34 }, (_, i) => ({
@@ -1356,7 +1363,92 @@
     }
   }
 
-  // ---------- Chat ----------
+  // ---------- Chat (with Code Block Copy, Message Copy, Edit ✎, Share, Read Aloud) ----------
+  let editingMsgId = null;
+
+  function shareTextContent(text) {
+    if (navigator.share) {
+      navigator.share({ title: "Aether Studio", text }).catch(() => {});
+    } else {
+      copyText(text);
+      showToast("Copied text — paste anywhere to share to another device!");
+    }
+  }
+
+  function renderRichMessageBody(container, text) {
+    const raw = String(text || "");
+    const fenceRe = /```([\w+#.-]*)\n?([\s\S]*?)```/g;
+    let lastIdx = 0;
+    let m;
+    let foundFence = false;
+    while ((m = fenceRe.exec(raw)) !== null) {
+      foundFence = true;
+      if (m.index > lastIdx) {
+        const plain = document.createElement("div");
+        plain.style.whiteSpace = "pre-wrap";
+        plain.textContent = raw.slice(lastIdx, m.index).trim();
+        if (plain.textContent) container.appendChild(plain);
+      }
+      const lang = (m[1] || "code").trim();
+      const codeText = m[2].replace(/\n$/, "");
+      const wrap = document.createElement("div");
+      wrap.className = "code-card";
+      const head = document.createElement("div");
+      head.className = "code-card-head";
+      const badge = document.createElement("span");
+      badge.textContent = lang.toUpperCase();
+      const cpBtn = document.createElement("button");
+      cpBtn.type = "button";
+      cpBtn.className = "code-copy-btn";
+      cpBtn.textContent = "Copy Code";
+      cpBtn.onclick = () => copyText(codeText);
+      head.append(badge, cpBtn);
+      const pre = document.createElement("pre");
+      const codeEl = document.createElement("code");
+      codeEl.textContent = codeText;
+      pre.appendChild(codeEl);
+      wrap.append(head, pre);
+      container.appendChild(wrap);
+      lastIdx = fenceRe.lastIndex;
+    }
+    if (!foundFence) {
+      const plain = document.createElement("div");
+      plain.style.whiteSpace = "pre-wrap";
+      plain.textContent = raw;
+      container.appendChild(plain);
+    } else if (lastIdx < raw.length) {
+      const tail = document.createElement("div");
+      tail.style.whiteSpace = "pre-wrap";
+      tail.textContent = raw.slice(lastIdx).trim();
+      if (tail.textContent) container.appendChild(tail);
+    }
+  }
+
+  async function regenerateFromIndex(msgIdx, newText) {
+    const clean = (newText || "").trim();
+    if (!clean || isThinking) return;
+    state.messages = state.messages.slice(0, msgIdx);
+    editingMsgId = null;
+    const start = performance.now();
+    const history = [...state.messages];
+    state.messages.push({ id: uid("msg"), role: "user", text: clean, ts: Date.now() });
+    renderChat();
+    isThinking = true;
+    try {
+      const reply = await callGeminiText(clean, history);
+      const latencyMs = Math.round(performance.now() - start);
+      state.messages.push({ id: uid("msg"), role: "model", text: reply, model: state.textModel, latencyMs, ts: Date.now() });
+      if (!state.isGuest) persist();
+      renderChat();
+    } catch (err) {
+      state.messages.push({ id: uid("err"), role: "model", text: `Error: ${err.message}`, model: "system", ts: Date.now() });
+      renderChat();
+      showToast(err.message);
+    } finally {
+      isThinking = false;
+    }
+  }
+
   function renderChat() {
     const box = $("chat-messages");
     box.textContent = "";
@@ -1364,41 +1456,92 @@
       const welcome = document.createElement("div");
       welcome.className = "card";
       const h = document.createElement("h3");
-      h.textContent = "Start a conversation";
+      h.textContent = "Aether AI Studio · Created by Likhith MP";
       const p = document.createElement("p");
       p.className = "helper-text";
       p.textContent = state.apiKey
-        ? (state.isGuest ? "Guest session — replies stay in memory and are never saved." : "Live Gemini API connected via your key in Settings.")
-        : "To enable live AI replies, open Themes & Settings and add your Gemini API key. Voice Check, 3D avatar, and Live Text Reader work right now without a key.";
+        ? (state.isGuest ? "Guest session — replies stay in memory. Speaks Kannada, English, Hindi & every language!" : "Live Gemini API connected. Talk or type in Kannada, English, Hindi, Kanglish, or any language!")
+        : "Open Themes & Settings to add your Gemini API key. Songs, 3D Models, Unity Workbench, App Blueprints, Voice Check & 3D Avatar work right now!";
       welcome.append(h, p);
       box.appendChild(welcome);
       return;
     }
-    state.messages.forEach((msg) => {
+    state.messages.forEach((msg, idx) => {
       const b = document.createElement("div");
       b.className = `bubble ${msg.role}`;
-      const textNode = document.createElement("div");
-      textNode.textContent = msg.text;
-      b.appendChild(textNode);
+
+      if (editingMsgId === msg.id) {
+        const editBox = document.createElement("textarea");
+        editBox.className = "text-input";
+        editBox.rows = 3;
+        editBox.value = msg.text;
+        const eRow = document.createElement("div");
+        eRow.className = "button-row";
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "btn btn-primary btn-sm";
+        saveBtn.textContent = msg.role === "user" ? "Save & Resend" : "Save Edit";
+        saveBtn.onclick = () => {
+          const updated = editBox.value.trim();
+          if (!updated) return;
+          if (msg.role === "user") {
+            regenerateFromIndex(idx, updated);
+          } else {
+            msg.text = updated;
+            editingMsgId = null;
+            if (!state.isGuest) persist();
+            renderChat();
+          }
+        };
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "btn btn-ghost btn-sm";
+        cancelBtn.textContent = "Cancel";
+        cancelBtn.onclick = () => { editingMsgId = null; renderChat(); };
+        eRow.append(saveBtn, cancelBtn);
+        b.append(editBox, eRow);
+        box.appendChild(b);
+        return;
+      }
+
+      const bodyWrap = document.createElement("div");
+      bodyWrap.className = "bubble-body";
+      renderRichMessageBody(bodyWrap, msg.text);
+      b.appendChild(bodyWrap);
+
+      const meta = document.createElement("div");
+      meta.className = "bubble-meta";
+      if (msg.role === "model" && msg.model) {
+        const span = document.createElement("span");
+        span.textContent = `${msg.model}${msg.latencyMs ? ` · ${msg.latencyMs}ms` : ""}`;
+        meta.appendChild(span);
+      }
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.textContent = "📋 Copy";
+      copyBtn.onclick = () => copyText(msg.text);
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.textContent = "✎ Edit";
+      editBtn.title = "Edit message";
+      editBtn.onclick = () => { editingMsgId = msg.id; renderChat(); };
+
+      const shareBtn = document.createElement("button");
+      shareBtn.type = "button";
+      shareBtn.textContent = "↗ Share";
+      shareBtn.onclick = () => shareTextContent(msg.text);
+
       if (msg.role === "model") {
-        const meta = document.createElement("div");
-        meta.className = "bubble-meta";
-        if (msg.model) {
-          const span = document.createElement("span");
-          span.textContent = `${msg.model}${msg.latencyMs ? ` · ${msg.latencyMs}ms` : ""}`;
-          meta.appendChild(span);
-        }
         const readBtn = document.createElement("button");
         readBtn.type = "button";
-        readBtn.textContent = "Read Aloud";
-        readBtn.onclick = () => openReader("AI Response Reader", msg.text);
-        const copyBtn = document.createElement("button");
-        copyBtn.type = "button";
-        copyBtn.textContent = "Copy";
-        copyBtn.onclick = () => copyText(msg.text);
-        meta.append(readBtn, copyBtn);
-        b.appendChild(meta);
+        readBtn.textContent = "🔊 Read Aloud";
+        readBtn.onclick = () => speakText(msg.text);
+        meta.append(readBtn, copyBtn, editBtn, shareBtn);
+      } else {
+        meta.append(copyBtn, editBtn, shareBtn);
       }
+      b.appendChild(meta);
       box.appendChild(b);
     });
     box.scrollTop = box.scrollHeight;
@@ -1911,6 +2054,116 @@
     return "";
   }
 
+  const LANG_NAME_TO_CODE = {
+    english: "en", hindi: "hi", kannada: "kn", tamil: "ta", telugu: "te",
+    malayalam: "ml", bengali: "bn", marathi: "mr", gujarati: "gu", punjabi: "pa",
+    urdu: "ur", odia: "or", assamese: "as", sanskrit: "sa", nepali: "ne",
+    sinhala: "si", spanish: "es", french: "fr", german: "de", italian: "it",
+    portuguese: "pt", dutch: "nl", russian: "ru", ukrainian: "uk", polish: "pl",
+    turkish: "tr", arabic: "ar", persian: "fa", hebrew: "iw", chinese: "zh-CN",
+    "chinese (simplified)": "zh-CN", "chinese (traditional)": "zh-TW",
+    japanese: "ja", korean: "ko", thai: "th", vietnamese: "vi",
+    indonesian: "id", malay: "ms", filipino: "tl", swahili: "sw",
+    greek: "el", swedish: "sv", norwegian: "no", danish: "da", finnish: "fi",
+    czech: "cs", hungarian: "hu", romanian: "ro"
+  };
+
+  function langNameToCode(name) {
+    const key = String(name || "").trim().toLowerCase();
+    return LANG_NAME_TO_CODE[key] || "";
+  }
+
+  let onlineAudioEl = null;
+  let onlineSpeechGen = 0;
+
+  function cancelOnlineAudio() {
+    onlineSpeechGen++;
+    if (onlineAudioEl) {
+      try { onlineAudioEl.pause(); onlineAudioEl.src = ""; } catch {}
+      onlineAudioEl = null;
+    }
+  }
+
+  function splitForTts(text, maxLen = 165) {
+    const clean = String(text || "").replace(/```[\s\S]*?```/g, " code block ").replace(/[*#_`]/g, "").replace(/\s+/g, " ").trim();
+    if (!clean) return [];
+    const chunks = [];
+    const parts = clean.split(/(?<=[.!?।॥,;\n])\s+/);
+    let cur = "";
+    for (const p of parts) {
+      if ((cur + " " + p).trim().length <= maxLen) {
+        cur = (cur + " " + p).trim();
+      } else {
+        if (cur) chunks.push(cur);
+        if (p.length <= maxLen) {
+          cur = p;
+        } else {
+          for (let i = 0; i < p.length; i += maxLen) chunks.push(p.slice(i, i + maxLen));
+          cur = "";
+        }
+      }
+    }
+    if (cur) chunks.push(cur);
+    return chunks;
+  }
+
+  function playOnlineMultilingualTts(text, langCode, rate, onEnd, fallbackFn) {
+    cancelOnlineAudio();
+    const myGen = onlineSpeechGen;
+    const chunks = splitForTts(text);
+    if (!chunks.length) { if (onEnd) onEnd(); return; }
+    let idx = 0;
+    let pulseTimer = null;
+
+    const finish = () => {
+      if (pulseTimer) { clearInterval(pulseTimer); pulseTimer = null; }
+      isSpeaking = false;
+      speechWordPulse = 0;
+      if (myGen === onlineSpeechGen && onEnd) onEnd();
+    };
+
+    const playNext = () => {
+      if (myGen !== onlineSpeechGen) return;
+      if (idx >= chunks.length) { finish(); return; }
+      const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(langCode)}&q=${encodeURIComponent(chunks[idx])}`;
+      const audio = new Audio(url);
+      audio.playbackRate = Math.max(0.75, Math.min(1.45, rate || 1.0));
+      onlineAudioEl = audio;
+      audio.onplay = () => {
+        if (myGen !== onlineSpeechGen) return;
+        isSpeaking = true;
+        speechWordPulse = 0.78;
+        if (!pulseTimer) {
+          pulseTimer = setInterval(() => {
+            if (myGen !== onlineSpeechGen) return;
+            speechWordPulse = 0.35 + Math.random() * 0.58;
+          }, 115);
+        }
+      };
+      audio.onended = () => {
+        if (myGen !== onlineSpeechGen) return;
+        idx++;
+        playNext();
+      };
+      audio.onerror = () => {
+        if (myGen !== onlineSpeechGen) return;
+        if (pulseTimer) { clearInterval(pulseTimer); pulseTimer = null; }
+        isSpeaking = false;
+        speechWordPulse = 0;
+        if (idx === 0 && fallbackFn) fallbackFn();
+        else finish();
+      };
+      audio.play().catch(() => {
+        if (myGen !== onlineSpeechGen) return;
+        if (pulseTimer) { clearInterval(pulseTimer); pulseTimer = null; }
+        if (idx === 0 && fallbackFn) fallbackFn();
+        else finish();
+      });
+    };
+
+    playNext();
+  }
+
   function pickSystemVoice(profile, textSample = "") {
     if (!cachedVoices.length) refreshSystemVoices();
     if (!cachedVoices.length) return null;
@@ -1918,9 +2171,10 @@
       const exact = cachedVoices.find((v) => v.name === state.selectedSystemVoiceName);
       if (exact) return exact;
     }
-    const detected = detectScriptLangPrefix(textSample);
+    const detected = detectScriptLangPrefix(textSample) || langNameToCode(state.aiLanguage).slice(0, 2);
     const langPrefix = detected || (navigator.language || "en").slice(0, 2).toLowerCase();
     const sameLang = cachedVoices.filter((v) => (v.lang || "").toLowerCase().startsWith(langPrefix));
+    if (detected && !sameLang.length) return null; // signal caller to use online multilingual TTS!
     const pool = sameLang.length ? sameLang : cachedVoices;
     const femaleTokens = ["female", "woman", "girl", "samantha", "zira", "aria", "jenny", "eva", "karen", "moira", "tessa", "victoria", "heera", "swara", "sapna", "google us english", "sfg", "tpc"];
     const maleTokens = ["male", "man", "boy", "david", "daniel", "alex", "mark", "guy", "fred", "oliver", "george", "arthur", "madhur", "ravi", "prabhat", "google uk english male", "iom", "rjs"];
@@ -1933,48 +2187,60 @@
   }
 
   function speakText(text, onEnd, opts = {}) {
-    if (!("speechSynthesis" in window)) {
-      showToast("Speech synthesis is not supported in this browser.");
-      if (onEnd) onEnd();
-      return;
+    if (!opts.keepQueue) {
+      cancelOnlineAudio();
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     }
-    if (!opts.keepQueue) window.speechSynthesis.cancel();
     const profile = VOICE_PROFILES[opts.presetId || state.voiceProfile] || VOICE_PROFILES.girl;
-    const u = new SpeechSynthesisUtterance(text);
-    const chosen = (opts.systemVoiceName && cachedVoices.find((v) => v.name === opts.systemVoiceName)) || pickSystemVoice(profile, text);
-    if (chosen) {
-      u.voice = chosen;
-      u.lang = chosen.lang;
-    }
+    const detectedCode = detectScriptLangPrefix(text) || langNameToCode(opts.lang || state.aiLanguage);
+    const explicitSys = opts.systemVoiceName && cachedVoices.find((v) => v.name === opts.systemVoiceName);
+    const chosen = explicitSys || pickSystemVoice(profile, text);
     const baseRate = typeof opts.rate === "number" ? opts.rate : state.voiceRate;
     const basePitch = typeof opts.pitch === "number" ? opts.pitch : state.voicePitch;
-    u.rate = Math.max(0.55, Math.min(2.0, baseRate));
-    u.pitch = Math.max(0.50, Math.min(1.90, basePitch));
-    u.onstart = () => {
-      isSpeaking = true;
-      speechWordPulse = 0.84;
+
+    const runBrowserSpeech = () => {
+      if (!("speechSynthesis" in window)) {
+        if (onEnd) onEnd();
+        return;
+      }
+      const u = new SpeechSynthesisUtterance(text);
+      const fallbackVoice = chosen || cachedVoices[0] || null;
+      if (fallbackVoice) {
+        u.voice = fallbackVoice;
+        u.lang = detectedCode || fallbackVoice.lang;
+      } else if (detectedCode) {
+        u.lang = detectedCode;
+      }
+      u.rate = Math.max(0.55, Math.min(2.0, baseRate));
+      u.pitch = Math.max(0.50, Math.min(1.90, basePitch));
+      u.onstart = () => { isSpeaking = true; speechWordPulse = 0.84; };
+      u.onboundary = (e) => {
+        const len = Math.max(1, Math.min(10, e.charLength || 4));
+        speechWordPulse = 0.50 + (len / 10) * 0.50;
+      };
+      u.onend = () => { isSpeaking = false; speechWordPulse = 0; if (onEnd) onEnd(); };
+      u.onerror = (ev) => {
+        isSpeaking = false;
+        speechWordPulse = 0;
+        if (onEnd && ev?.error !== "canceled" && ev?.error !== "interrupted") onEnd();
+      };
+      window.speechSynthesis.speak(u);
     };
-    u.onboundary = (e) => {
-      const len = Math.max(1, Math.min(10, e.charLength || 4));
-      speechWordPulse = 0.50 + (len / 10) * 0.50;
-    };
-    u.onend = () => {
-      isSpeaking = false;
-      speechWordPulse = 0;
-      if (onEnd) onEnd();
-    };
-    u.onerror = (ev) => {
-      isSpeaking = false;
-      speechWordPulse = 0;
-      if (onEnd && ev?.error !== "canceled" && ev?.error !== "interrupted") onEnd();
-    };
-    window.speechSynthesis.speak(u);
+
+    // Use real online multilingual TTS whenever the user speaks Kannada/Hindi/etc. and the OS lacks that native voice!
+    if (detectedCode && detectedCode !== "en" && !explicitSys && (!chosen || !(chosen.lang || "").toLowerCase().startsWith(detectedCode.slice(0, 2))) && navigator.onLine) {
+      playOnlineMultilingualTts(text, detectedCode, baseRate, onEnd, runBrowserSpeech);
+      return;
+    }
+
+    runBrowserSpeech();
   }
 
   function stopAllAudio() {
     readerActive = false;
     isSpeaking = false;
     speechWordPulse = 0;
+    cancelOnlineAudio();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     if (recognition) { try { recognition.stop(); } catch {} }
     stopMicCheck();
@@ -2459,6 +2725,7 @@
       fetch("./app.js").then((r) => r.text()),
       fetch("./studio_pro.js").then((r) => r.text()).catch(() => ""),
       fetch("./song_voices.js").then((r) => r.text()).catch(() => ""),
+      fetch("./studio_3d.js").then((r) => r.text()).catch(() => ""),
       fetch("./icon.svg").then((r) => r.text()).catch(() => ""),
       fetch("./avatar_bust.png").then((r) => r.blob()).then((b) => new Promise((res) => {
         const fr = new FileReader();
@@ -2466,13 +2733,14 @@
         fr.readAsDataURL(b);
       })).catch(() => "")
     ])
-      .then(([css, js, proJs, songJs, svg, bustDataUrl]) => {
+      .then(([css, js, proJs, songJs, s3dJs, svg, bustDataUrl]) => {
         const clone = document.documentElement.cloneNode(true);
         clone.querySelector('link[href="./styles.css"]')?.remove();
         clone.querySelector('link[href="./manifest.json"]')?.remove();
         clone.querySelector('script[src="./app.js"]')?.remove();
         clone.querySelector('script[src="./studio_pro.js"]')?.remove();
         clone.querySelector('script[src="./song_voices.js"]')?.remove();
+        clone.querySelector('script[src="./studio_3d.js"]')?.remove();
         clone.querySelector("#auth-gate")?.classList.remove("hidden");
         clone.querySelector("#app-shell")?.classList.add("hidden");
         clone.querySelector("#reader-modal")?.classList.add("hidden");
@@ -2508,6 +2776,12 @@
           const songEl = document.createElement("script");
           songEl.textContent = songJs;
           clone.querySelector("body")?.appendChild(songEl);
+        }
+
+        if (s3dJs) {
+          const s3dEl = document.createElement("script");
+          s3dEl.textContent = s3dJs;
+          clone.querySelector("body")?.appendChild(s3dEl);
         }
 
         downloadText("<!DOCTYPE html>\n" + clone.outerHTML, "AetherStudio_Website.html", "text/html;charset=utf-8");
@@ -3001,9 +3275,17 @@
       isSpeaking = Boolean(active);
       speechWordPulse = active ? pulse : 0;
     },
+    getLatestImageData: () => {
+      const img = state.entries.find((e) => e.type === "IMAGE" && e.imageData);
+      return img ? img.imageData : null;
+    },
+    detectScriptLangPrefix: (txt) => detectScriptLangPrefix(txt),
+    langNameToCode: (name) => langNameToCode(name),
+    getCreatorIdentityRule: () => CREATOR_IDENTITY_RULE,
     callGeminiText: (prompt, historyTurns = []) => callGeminiText(prompt, historyTurns),
     speak: (text, onEnd, opts) => speakText(text, onEnd, opts),
     stopAllAudio: () => stopAllAudio(),
+    stopSpeaking: () => { cancelOnlineAudio(); if ("speechSynthesis" in window) window.speechSynthesis.cancel(); isSpeaking = false; speechWordPulse = 0; },
     toast: (msg) => showToast(msg),
     download: (content, filename, mime) => downloadText(content, filename, mime),
     switchTab: (tab) => switchTab(tab)

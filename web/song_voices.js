@@ -358,12 +358,59 @@
       if ($("song-lyrics-output")) $("song-lyrics-output").value = lyrics;
       renderKaraoke(parseLyricLines(lyrics), -1);
       setSongStatus("LYRICS READY");
+      return lyrics;
     } catch (err) {
       toast(err.message);
       setSongStatus("ERROR");
+      return "";
     } finally {
       btn.disabled = false;
-      btn.textContent = "✨ Write Song Lyrics from Script";
+      btn.textContent = "✨ Write Lyrics Only";
+    }
+  }
+
+  async function autoCreateCompleteMelodySong() {
+    const scriptEl = $("song-script-input");
+    let script = (scriptEl?.value || "").trim();
+    if (!script) {
+      const langPick = getSelectedSongLanguage();
+      script = langPick.toLowerCase().includes("kannada")
+        ? "ನಕ್ಷತ್ರಗಳ ಬೆಳಕಿನಲ್ಲಿ ಕನಸುಗಳ ಪಯಣ, ಹೃದಯದ ಮಧುರ ಹಾಡು"
+        : "A heartfelt melodious song about chasing bright dreams under starry skies with hope and joy";
+      if (scriptEl) scriptEl.value = script;
+    }
+
+    const detected = bridge().detectScriptLangPrefix?.(script) || "";
+    const langSel = getSelectedSongLanguage().toLowerCase();
+    const isIndic = ["kn", "hi", "ta", "te", "ml", "bn", "mr", "gu", "pa"].includes(detected)
+      || /kannada|hindi|tamil|telugu|malayalam|bengali|marathi|indian/.test(langSel);
+
+    // Fix lush melody, rhythm & tune automatically without asking user
+    if ($("song-genre")) $("song-genre").value = isIndic ? "indian" : "melody";
+    if ($("song-scale")) $("song-scale").value = isIndic ? "raga" : "A_minor";
+    if ($("song-bpm")) {
+      $("song-bpm").value = isIndic ? "92" : "96";
+      if ($("song-bpm-val")) $("song-bpm-val").textContent = `${$("song-bpm").value} BPM`;
+    }
+    if ($("song-fx-autotune")) $("song-fx-autotune").checked = true;
+    if ($("song-fx-reverb")) $("song-fx-reverb").checked = true;
+
+    const btn = $("song-auto-melody-btn");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "🎵 Creating Melody Song…";
+    }
+    try {
+      const lyrics = await writeSongFromScript();
+      if (lyrics) {
+        toast("Fixed rhythm, chords & melody — singing your song now!");
+        playSongLive();
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "🎵 Auto-Create Complete Melody Song";
+      }
     }
   }
 
@@ -408,31 +455,45 @@
     const beatDur = 60 / Math.max(65, Math.min(155, bpm));
     const eighthDur = beatDur / 2;
     const totalEighths = Math.ceil(durationSec / eighthDur);
-    const melodyPattern = [0, 2, 4, 2, 5, 4, 2, 1, 0, 3, 4, 5, 7, 5, 4, 2];
+    const totalBars = Math.max(1, Math.ceil(totalEighths / 8));
+    // Smooth singable motifs (Verse motif vs soaring Chorus motif)
+    const verseMelody = [0, 1, 2, 4, 2, 1, 0, -1, 0, 2, 3, 2, 1, 2, 4, 2];
+    const chorusMelody = [4, 5, 7, 5, 4, 2, 4, 5, 7, 6, 5, 4, 2, 4, 5, 4];
 
     for (let s = 0; s < totalEighths; s++) {
       const t = s * eighthDur;
       const barIdx = Math.floor(s / 8);
       const stepInBar = s % 8;
+      const pct = barIdx / totalBars;
+      const section = pct < 0.09 ? "intro" : pct < 0.34 ? "verse" : pct < 0.62 ? "chorus" : pct < 0.78 ? "bridge" : pct < 0.90 ? "chorus" : "outro";
+      const isChorus = section === "chorus";
+      const isSoft = section === "intro" || section === "outro";
+
       const rootIdx = cfg.chords[barIdx % cfg.chords.length];
       const rootFreq = scale[rootIdx % scale.length];
 
-      // Warm chord pad + bass at bar start
+      // Lush detuned warm chord pad + sub-bass at bar start
       if (stepInBar === 0) {
         const chordDur = eighthDur * 8;
-        [rootFreq, scale[(rootIdx + 2) % scale.length], scale[(rootIdx + 4) % scale.length]].forEach((f) => {
+        const chordDegs = [0, 2, 4, isChorus ? 6 : 0];
+        chordDegs.forEach((off, ci) => {
+          const f = scale[(rootIdx + off) % scale.length] * (ci === 3 ? 2 : 1);
           const osc = ctx.createOscillator();
+          const osc2 = ctx.createOscillator();
           const filter = ctx.createBiquadFilter();
           const g = ctx.createGain();
           osc.type = cfg.padWave;
+          osc2.type = "sine";
           osc.frequency.setValueAtTime(f, t);
+          osc2.frequency.setValueAtTime(f * 1.003, t); // warm chorus width
           filter.type = "lowpass";
-          filter.frequency.value = genreKey === "lofi" ? 720 : 1600;
+          filter.frequency.value = isChorus ? 2200 : (genreKey === "lofi" ? 760 : 1500);
           g.gain.setValueAtTime(0.001, t);
-          g.gain.linearRampToValueAtTime(0.11, t + 0.08);
+          g.gain.linearRampToValueAtTime(isChorus ? 0.085 : 0.065, t + 0.14);
           g.gain.exponentialRampToValueAtTime(0.001, t + chordDur);
-          osc.connect(filter); filter.connect(g); g.connect(master);
-          osc.start(t); osc.stop(t + chordDur + 0.04);
+          osc.connect(filter); osc2.connect(filter); filter.connect(g); g.connect(master);
+          osc.start(t); osc2.start(t);
+          osc.stop(t + chordDur + 0.05); osc2.stop(t + chordDur + 0.05);
         });
 
         const bass = ctx.createOscillator();
@@ -440,76 +501,98 @@
         bass.type = "triangle";
         bass.frequency.setValueAtTime(rootFreq * 0.5, t);
         bg.gain.setValueAtTime(0.001, t);
-        bg.gain.linearRampToValueAtTime(0.24, t + 0.03);
-        bg.gain.exponentialRampToValueAtTime(0.001, t + chordDur * 0.92);
+        bg.gain.linearRampToValueAtTime(isChorus ? 0.28 : 0.21, t + 0.03);
+        bg.gain.exponentialRampToValueAtTime(0.001, t + chordDur * 0.94);
         bass.connect(bg); bg.connect(master);
         bass.start(t); bass.stop(t + chordDur);
       }
 
-      // Vocal melody synth lead (formant-filtered for rich singing tone in WAV!)
-      if (useLeadSynth && (stepInBar % 2 === 0 || (s % 7 === 3))) {
-        const deg = (rootIdx + melodyPattern[s % melodyPattern.length]) % scale.length;
-        const freq = scale[deg] * (genreKey === "lullaby" || genreKey === "melody" ? 1 : (stepInBar === 4 ? 2 : 1));
+      // Plucked melodious arpeggio backing (makes every song sound musical!)
+      if (stepInBar % 2 === 0 || isChorus) {
+        const arpOffsets = [0, 2, 4, 2, 5, 4, 2, 4];
+        const arpFreq = scale[(rootIdx + arpOffsets[stepInBar]) % scale.length] * (isChorus ? 2 : 1);
+        const arp = ctx.createOscillator();
+        const af = ctx.createBiquadFilter();
+        const ag = ctx.createGain();
+        arp.type = "triangle";
+        arp.frequency.setValueAtTime(arpFreq, t);
+        af.type = "lowpass";
+        af.frequency.setValueAtTime(2400, t);
+        af.frequency.exponentialRampToValueAtTime(600, t + eighthDur * 1.4);
+        ag.gain.setValueAtTime(0.001, t);
+        ag.gain.linearRampToValueAtTime(isSoft ? 0.035 : (isChorus ? 0.065 : 0.05), t + 0.015);
+        ag.gain.exponentialRampToValueAtTime(0.001, t + eighthDur * 1.5);
+        arp.connect(af); af.connect(ag); ag.connect(master);
+        arp.start(t); arp.stop(t + eighthDur * 1.6);
+      }
+
+      // Expressive flute/bell vocal melody lead with gentle glide & vibrato
+      const pattern = isChorus ? chorusMelody : verseMelody;
+      const noteStep = pattern[s % pattern.length];
+      if (useLeadSynth && !isSoft && noteStep >= 0 && (stepInBar % 2 === 0 || (isChorus && s % 5 === 2))) {
+        const deg = (rootIdx + noteStep) % scale.length;
+        const freq = scale[deg] * (isChorus ? 2 : (genreKey === "lullaby" || genreKey === "melody" ? 1 : (stepInBar === 4 ? 2 : 1)));
         const lead = ctx.createOscillator();
+        const harm = ctx.createOscillator();
         const formant = ctx.createBiquadFilter();
         const lg = ctx.createGain();
-        lead.type = cfg.leadWave;
-        lead.frequency.setValueAtTime(freq, t);
-        // Subtle expressive pitch vibrato
+        lead.type = genreKey === "indian" || genreKey === "melody" ? "triangle" : cfg.leadWave;
+        harm.type = "sine";
+        lead.frequency.setValueAtTime(freq * 0.992, t);
+        lead.frequency.exponentialRampToValueAtTime(freq, t + 0.05); // expressive vocal glide
+        harm.frequency.setValueAtTime(freq * 0.5, t);
         const vib = ctx.createOscillator();
         const vibG = ctx.createGain();
-        vib.frequency.value = 5.4;
-        vibG.gain.value = freq * 0.012;
+        vib.frequency.value = 5.2;
+        vibG.gain.value = freq * 0.011;
         vib.connect(vibG); vibG.connect(lead.frequency);
-        formant.type = "bandpass";
-        formant.frequency.value = 1150 + (stepInBar % 4) * 260;
-        formant.Q.value = 1.6;
+        formant.type = "lowpass";
+        formant.frequency.value = isChorus ? 2600 : 1900;
         lg.gain.setValueAtTime(0.001, t);
-        lg.gain.linearRampToValueAtTime(0.14, t + 0.035);
-        lg.gain.exponentialRampToValueAtTime(0.001, t + eighthDur * 1.9);
-        lead.connect(formant); formant.connect(lg); lg.connect(master);
+        lg.gain.linearRampToValueAtTime(isChorus ? 0.13 : 0.095, t + 0.045);
+        lg.gain.exponentialRampToValueAtTime(0.001, t + eighthDur * 1.95);
+        lead.connect(formant); harm.connect(formant); formant.connect(lg); lg.connect(master);
         vib.start(t); vib.stop(t + eighthDur * 2);
-        lead.start(t); lead.stop(t + eighthDur * 2);
+        lead.start(t); harm.start(t);
+        lead.stop(t + eighthDur * 2); harm.stop(t + eighthDur * 2);
       }
 
-      // Kick drum
-      if (cfg.kick[stepInBar]) {
+      // Dynamic percussion groove (lighter on intro/outro, full lift on chorus)
+      if (!isSoft && cfg.kick[stepInBar]) {
         const k = ctx.createOscillator();
         const kg = ctx.createGain();
-        k.frequency.setValueAtTime(genreKey === "rap" ? 150 : 132, t);
-        k.frequency.exponentialRampToValueAtTime(42, t + 0.13);
-        kg.gain.setValueAtTime(genreKey === "melody" ? 0.24 : 0.42, t);
-        kg.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+        k.frequency.setValueAtTime(genreKey === "rap" ? 150 : 130, t);
+        k.frequency.exponentialRampToValueAtTime(42, t + 0.14);
+        kg.gain.setValueAtTime((isChorus ? 0.44 : 0.28) * (genreKey === "melody" ? 0.72 : 1), t);
+        kg.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
         k.connect(kg); kg.connect(master);
-        k.start(t); k.stop(t + 0.18);
+        k.start(t); k.stop(t + 0.19);
       }
 
-      // Snare / Clap
-      if (cfg.snare[stepInBar]) {
+      if (!isSoft && cfg.snare[stepInBar]) {
         const sn = ctx.createBufferSource();
         sn.buffer = noiseBuf;
         const sf = ctx.createBiquadFilter();
         sf.type = "bandpass";
-        sf.frequency.value = genreKey === "indian" ? 950 : 1800;
+        sf.frequency.value = genreKey === "indian" ? 960 : 1850;
         const sg = ctx.createGain();
-        sg.gain.setValueAtTime(0.20, t);
+        sg.gain.setValueAtTime(isChorus ? 0.20 : 0.13, t);
         sg.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
         sn.connect(sf); sf.connect(sg); sg.connect(master);
         sn.start(t); sn.stop(t + 0.12);
       }
 
-      // Hi-hat shimmer
-      if (cfg.hat > 0 && (stepInBar % 2 === 0 || cfg.hat >= 0.8)) {
+      if (!isSoft && cfg.hat > 0 && (stepInBar % 2 === 0 || isChorus || cfg.hat >= 0.8)) {
         const hh = ctx.createBufferSource();
         hh.buffer = noiseBuf;
         const hf = ctx.createBiquadFilter();
         hf.type = "highpass";
-        hf.frequency.value = 6400;
+        hf.frequency.value = 6600;
         const hg = ctx.createGain();
-        hg.gain.setValueAtTime(0.06 * cfg.hat, t);
-        hg.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+        hg.gain.setValueAtTime((isChorus ? 0.065 : 0.04) * cfg.hat, t);
+        hg.gain.exponentialRampToValueAtTime(0.001, t + 0.042);
         hh.connect(hf); hf.connect(hg); hg.connect(master);
-        hh.start(t); hh.stop(t + 0.05);
+        hh.start(t); hh.stop(t + 0.048);
       }
     }
   }
@@ -584,6 +667,7 @@
     if (liveSongTimer) { clearTimeout(liveSongTimer); liveSongTimer = null; }
     if (songVizRaf) { cancelAnimationFrame(songVizRaf); songVizRaf = null; }
     if (liveSongCtx) { try { liveSongCtx.close(); } catch {} liveSongCtx = null; liveSongAnalyser = null; }
+    bridge().stopSpeaking?.();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     bridge().setSpeakingVisual?.(false, 0);
     $("song-stop-btn")?.classList.add("hidden");
@@ -648,6 +732,7 @@
       const item = singable[step];
       renderKaraoke(lines, item.idx);
       const pitchShift = melodyPitchCurve[step % melodyPitchCurve.length];
+      const detectedLang = bridge().detectScriptLangPrefix?.(item.text) || getSelectedSongLanguage();
       bridge().setSpeakingVisual?.(true, 0.85);
       bridge().speak?.(item.text, () => {
         if (!songPlaying || myToken !== songStopToken) return;
@@ -655,6 +740,7 @@
         liveSongTimer = setTimeout(singNext, Math.max(140, Math.round((60000 / bpm) * 0.45)));
       }, {
         ...voiceOpts,
+        lang: detectedLang,
         rate: Math.max(0.72, Math.min(1.55, voiceOpts.rate * (bpm / 108))),
         pitch: Math.max(0.55, Math.min(1.85, voiceOpts.pitch + pitchShift))
       });
@@ -759,6 +845,7 @@
     $("song-lyrics-output")?.addEventListener("input", (e) => {
       renderKaraoke(parseLyricLines(e.target.value), -1);
     });
+    $("song-auto-melody-btn")?.addEventListener("click", autoCreateCompleteMelodySong);
     $("song-write-btn")?.addEventListener("click", writeSongFromScript);
     $("song-play-btn")?.addEventListener("click", playSongLive);
     $("song-stop-btn")?.addEventListener("click", stopSong);
