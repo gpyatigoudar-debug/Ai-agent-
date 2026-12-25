@@ -11,10 +11,11 @@
   ];
 
   const TAB_META = {
-    chat: ["Studio Chat", () => `${cap(state.modelMode)} · ${state.persona}`],
-    imagine: ["Image & Video Studio", () => state.isGuest ? "Locked in Guest Mode" : `${state.imageModel} · ${state.videoModel}`],
-    voice: ["Voice Studio", () => "3D blue bust avatar · 4 Voices · Lip-sync"],
-    livecam: ["Live Camera AI", () => "Real-time webcam vision + voice conversation"],
+    chat: ["Studio Chat", () => `${cap(state.modelMode)} · ${state.persona}${state.aiLanguage && state.aiLanguage !== "auto" ? ` · ${state.aiLanguage}` : ""}`],
+    imagine: ["Image & Video Studio", () => state.isGuest ? "Locked in Guest Mode" : `Free AI Images + Multi-Scene Audio Video`],
+    voice: ["Voice & 3D Avatar", () => "3D blue bust · 24 Presets + All OS Voices · Every Language"],
+    livecam: ["Live Voice & Camera Call", () => "Hands-free 3D voice-to-voice & camera-to-voice conversation"],
+    song: ["Song & Vocal Studio", () => "Script to full song lyrics · Multi-voice singing · Stereo .WAV export"],
     builder: ["Builder, Games & Agents", () => "Multi-file AI queue · 3 demo games · Custom AI agents"],
     analyze: ["Folder & File Analysis", () => "Pick files or a folder to analyze with Gemini AI"],
     vault: ["Local Vault", () => state.isGuest ? "Saving disabled in Guest Mode" : `${state.entries.length} saved · ${state.folders.length} folder(s)`],
@@ -22,10 +23,30 @@
   };
 
   const VOICE_PROFILES = {
-    girl: { id: "girl", label: "Girl", rate: 1.0, pitch: 1.24, preferFemale: true, sample: "Hi! I am the Girl voice. Watch my mouth move as I talk with you." },
-    boy: { id: "boy", label: "Boy", rate: 0.98, pitch: 0.88, preferFemale: false, sample: "Hey there! I am the Boy voice. Ready to chat and help with your work." },
-    child: { id: "child", label: "Child", rate: 1.12, pitch: 1.62, preferFemale: true, sample: "Hello friend! I am the Child voice, excited to play and create together!" },
-    elder: { id: "elder", label: "Elder", rate: 0.80, pitch: 0.62, preferFemale: false, sample: "Greetings. I am the Elder voice — calm, steady, and wise." }
+    girl: { id: "girl", label: "Girl", tag: "Warm female", rate: 1.0, pitch: 1.24, preferFemale: true, sample: "Hi! I am the Girl voice. Watch my mouth move as I talk with you." },
+    boy: { id: "boy", label: "Boy", tag: "Clear male", rate: 0.98, pitch: 0.88, preferFemale: false, sample: "Hey there! I am the Boy voice. Ready to chat and help with your work." },
+    child: { id: "child", label: "Child", tag: "Light kid", rate: 1.12, pitch: 1.62, preferFemale: true, sample: "Hello friend! I am the Child voice, excited to play and create together!" },
+    elder: { id: "elder", label: "Elder", tag: "Deep older", rate: 0.80, pitch: 0.62, preferFemale: false, sample: "Greetings. I am the Elder voice — calm, steady, and wise." },
+    young_woman: { id: "young_woman", label: "Young Woman", tag: "Bright & natural", rate: 1.02, pitch: 1.18, preferFemale: true, sample: "Hello! Ready to create amazing ideas together." },
+    deep_man: { id: "deep_man", label: "Deep Man", tag: "Rich baritone", rate: 0.90, pitch: 0.68, preferFemale: false, sample: "Welcome. Deep, clear, and resonant voice ready." },
+    pop_singer: { id: "pop_singer", label: "Pop Singer", tag: "Melodic & bright", rate: 0.96, pitch: 1.28, preferFemale: true, sample: "Feeling the rhythm, singing bright into the night sky!" },
+    ballad_lead: { id: "ballad_lead", label: "Ballad Lead", tag: "Soulful melody", rate: 0.84, pitch: 1.12, preferFemale: true, sample: "Every gentle note carries the story from your heart." },
+    opera_star: { id: "opera_star", label: "Opera Star", tag: "Wide dramatic", rate: 0.78, pitch: 1.38, preferFemale: true, sample: "Hear the melody rise across the grand hall!" },
+    rap_flow: { id: "rap_flow", label: "Rap Flow", tag: "Fast rhythmic", rate: 1.32, pitch: 0.92, preferFemale: false, sample: "Yeah, steady beat dropping right on time, every single rhyme." },
+    rock_vocal: { id: "rock_vocal", label: "Rock Vocal", tag: "Bold energy", rate: 1.08, pitch: 0.80, preferFemale: false, sample: "Turn it up loud, we are lighting up the stage tonight!" },
+    lullaby_soft: { id: "lullaby_soft", label: "Lullaby Soft", tag: "Gentle soothing", rate: 0.76, pitch: 1.16, preferFemale: true, sample: "Soft moonlight falls quietly, drift away into peaceful dreams." },
+    anime_cute: { id: "anime_cute", label: "Anime Cute", tag: "High cheerful", rate: 1.14, pitch: 1.54, preferFemale: true, sample: "Yay! Let's go on an incredible adventure together!" },
+    hero_narrator: { id: "hero_narrator", label: "Hero Narrator", tag: "Movie trailer", rate: 0.84, pitch: 0.64, preferFemale: false, sample: "In a world of endless imagination, one voice leads the way." },
+    news_anchor: { id: "news_anchor", label: "News Anchor", tag: "Crisp broadcast", rate: 1.04, pitch: 0.96, preferFemale: false, sample: "Good evening. Here are your top highlights live from Aether Studio." },
+    storyteller: { id: "storyteller", label: "Storyteller", tag: "Warm audiobook", rate: 0.90, pitch: 1.04, preferFemale: true, sample: "Once upon a quiet twilight, a spark lit up the sky." },
+    warm_grandma: { id: "warm_grandma", label: "Warm Grandma", tag: "Kind & gentle", rate: 0.78, pitch: 0.98, preferFemale: true, sample: "Come sit close, dear. Let me tell you a wonderful story." },
+    friendly_teacher: { id: "friendly_teacher", label: "Teacher", tag: "Clear explainer", rate: 0.94, pitch: 1.08, preferFemale: true, sample: "Great question! Let's break this down step by step together." },
+    meditation: { id: "meditation", label: "Calm Coach", tag: "Slow relaxing", rate: 0.72, pitch: 0.86, preferFemale: true, sample: "Take a slow breath in, relax your shoulders, and feel at ease." },
+    sports_host: { id: "sports_host", label: "Sports Host", tag: "Excited hype", rate: 1.24, pitch: 1.06, preferFemale: false, sample: "What an unbelievable play! The crowd is going wild right now!" },
+    whisper_soft: { id: "whisper_soft", label: "Soft Whisper", tag: "Quiet close", rate: 0.82, pitch: 1.14, preferFemale: true, sample: "Listen closely… I have something amazing to share with you." },
+    robot_ai: { id: "robot_ai", label: "Robotic AI", tag: "Flat futuristic", rate: 0.96, pitch: 0.74, preferFemale: false, sample: "System online. Neural voice synthesis calibrated and ready." },
+    chipmunk_fun: { id: "chipmunk_fun", label: "Chipmunk Fun", tag: "Ultra high", rate: 1.38, pitch: 1.78, preferFemale: true, sample: "Whoa, that was super fast and totally awesome!" },
+    giant_bass: { id: "giant_bass", label: "Giant Bass", tag: "Ultra deep", rate: 0.70, pitch: 0.56, preferFemale: false, sample: "Booming deep voice from across the ancient mountains." }
   };
 
   let state = {
@@ -41,6 +62,8 @@
     imageModel: "gemini-nano-banana-2.1",
     videoModel: "veo-3.1-generate-preview",
     voiceProfile: "girl",
+    selectedSystemVoiceName: "",
+    aiLanguage: "auto",
     voiceRate: 1.0,
     voicePitch: 1.24,
     avatarLipSync: true,
@@ -233,7 +256,10 @@
       })),
       { role: "user", parts: [{ text: prompt }] }
     ];
-    const sysPrefix = `Persona: ${state.persona}. Mode: ${state.modelMode}.`;
+    const langRule = state.aiLanguage && state.aiLanguage !== "auto"
+      ? ` Always write your entire response natively in ${state.aiLanguage}.`
+      : " Reply in the same language the user writes in (support every world language naturally).";
+    const sysPrefix = `Persona: ${state.persona}. Mode: ${state.modelMode}.${langRule}`;
     const body = {
       systemInstruction: { parts: [{ text: sysPrefix }] },
       contents
@@ -687,30 +713,124 @@
     const ext = mimeType.startsWith("video/mp4") ? "mp4" : "webm";
 
     const stream = canvas.captureStream(30);
+    const audioMood = $("video-audio-mood")?.value || "cinematic";
+    const animStyle = $("video-anim-style")?.value || "cinematic";
+    let recAudioCtx = null;
+    let recAudioTimer = null;
+    let recDest = null;
+
+    if (audioMood !== "silent" && (window.AudioContext || window.webkitAudioContext)) {
+      try {
+        recAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        recDest = recAudioCtx.createMediaStreamDestination();
+        const master = recAudioCtx.createGain();
+        master.gain.value = 0.34;
+        master.connect(recDest);
+        // Optional subtle live monitor so creator hears sound while rendering
+        const mon = recAudioCtx.createGain();
+        mon.gain.value = 0.08;
+        master.connect(mon);
+        mon.connect(recAudioCtx.destination);
+
+        const moodScales = {
+          cinematic: [220, 261.63, 329.63, 392, 440, 523.25],
+          upbeat: [261.63, 293.66, 329.63, 392, 440, 523.25],
+          lofi: [196, 233.08, 261.63, 311.13, 349.23, 392],
+          epic: [146.83, 174.61, 220, 261.63, 293.66, 349.23],
+          acoustic: [246.94, 293.66, 329.63, 369.99, 440, 493.88]
+        };
+        const scale = moodScales[audioMood] || moodScales.cinematic;
+        const stepMs = audioMood === "upbeat" ? 280 : audioMood === "epic" ? 420 : audioMood === "lofi" ? 500 : 620;
+        let beat = 0;
+
+        const playStep = () => {
+          if (!recAudioCtx || recAudioCtx.state === "closed") return;
+          const now = recAudioCtx.currentTime;
+          // Pad chord every 4 steps
+          if (beat % 4 === 0) {
+            const root = scale[(beat / 4) % 4] || scale[0];
+            [root * 0.5, root, root * 1.25].forEach((freq) => {
+              const o = recAudioCtx.createOscillator();
+              const g = recAudioCtx.createGain();
+              o.type = audioMood === "epic" ? "sawtooth" : "triangle";
+              o.frequency.setValueAtTime(freq, now);
+              const f = recAudioCtx.createBiquadFilter();
+              f.type = "lowpass";
+              f.frequency.value = audioMood === "lofi" ? 680 : 1250;
+              g.gain.setValueAtTime(0.001, now);
+              g.gain.linearRampToValueAtTime(0.11, now + 0.14);
+              g.gain.exponentialRampToValueAtTime(0.001, now + (stepMs * 4) / 1000);
+              o.connect(f); f.connect(g); g.connect(master);
+              o.start(now); o.stop(now + (stepMs * 4.2) / 1000);
+            });
+          }
+          // Soft melodic pluck
+          const note = scale[(beat * 2 + (beat % 3)) % scale.length];
+          const pl = recAudioCtx.createOscillator();
+          const pg = recAudioCtx.createGain();
+          pl.type = audioMood === "upbeat" ? "triangle" : "sine";
+          pl.frequency.setValueAtTime(note * (audioMood === "upbeat" ? 1 : 2), now);
+          pg.gain.setValueAtTime(0.001, now);
+          pg.gain.linearRampToValueAtTime(0.13, now + 0.02);
+          pg.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+          pl.connect(pg); pg.connect(master);
+          pl.start(now); pl.stop(now + 0.45);
+          // Soft pulse kick on upbeat/epic
+          if ((audioMood === "upbeat" || audioMood === "epic" || audioMood === "lofi") && beat % 2 === 0) {
+            const k = recAudioCtx.createOscillator();
+            const kg = recAudioCtx.createGain();
+            k.frequency.setValueAtTime(125, now);
+            k.frequency.exponentialRampToValueAtTime(42, now + 0.12);
+            kg.gain.setValueAtTime(audioMood === "lofi" ? 0.14 : 0.24, now);
+            kg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+            k.connect(kg); kg.connect(master);
+            k.start(now); k.stop(now + 0.16);
+          }
+          beat++;
+        };
+        playStep();
+        recAudioTimer = setInterval(playStep, stepMs);
+        recDest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
+      } catch {
+        // Proceed with silent video gracefully if browser blocks AudioContext
+      }
+    }
+
     const chunks = [];
     const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 2_800_000 });
     recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
 
-    const particles = Array.from({ length: 28 }, (_, i) => ({
+    const particles = Array.from({ length: 34 }, (_, i) => ({
       x: ((i * 73) % 100) / 100,
       y: ((i * 41) % 100) / 100,
-      r: 2 + (i % 5) * 2.2,
-      vx: ((i % 2 === 0 ? 1 : -1) * (0.008 + (i % 4) * 0.004)),
-      vy: -(0.012 + (i % 5) * 0.005),
-      alpha: 0.14 + (i % 4) * 0.08
+      r: 2 + (i % 5) * 2.4,
+      vx: ((i % 2 === 0 ? 1 : -1) * (0.009 + (i % 4) * 0.005)),
+      vy: -(0.014 + (i % 5) * 0.006),
+      alpha: 0.16 + (i % 4) * 0.09
     }));
 
     const donePromise = new Promise((resolve) => {
       recorder.onstop = () => {
+        if (recAudioTimer) clearInterval(recAudioTimer);
+        if (recAudioCtx) { try { recAudioCtx.close(); } catch {} }
         const blob = new Blob(chunks, { type: mimeType.split(";")[0] });
-        resolve({ blob, ext, sceneSourceLabel, sceneCount: storyboard.length });
+        resolve({
+          blob,
+          ext,
+          sceneSourceLabel,
+          sceneCount: storyboard.length,
+          hasAudioTrack: audioMood !== "silent",
+          audioMood,
+          captions: storyboard.map((s) => s.caption)
+        });
       };
     });
 
+    const accentColor = getComputedStyle(document.documentElement).getPropertyValue("--primary").trim() || "#22D3EE";
     recorder.start();
     const totalMs = Math.max(4, Math.min(20, durationSec)) * 1000;
     const sceneMs = totalMs / storyboard.length;
-    const crossfadeMs = Math.min(800, sceneMs * 0.28);
+    const crossfadeMs = Math.min(820, sceneMs * 0.28);
     const t0 = performance.now();
 
     while (!cancelCheck()) {
@@ -719,13 +839,13 @@
       const sceneIdx = Math.min(storyboard.length - 1, Math.floor(elapsed / sceneMs));
       const localElapsed = elapsed - sceneIdx * sceneMs;
       const localP = Math.max(0, Math.min(1, localElapsed / sceneMs));
-      statusP.textContent = `Rendering Scene ${sceneIdx + 1}/${storyboard.length} (${Math.round(p * 100)}%) from ${sceneSourceLabel}…`;
+      statusP.textContent = `Rendering Scene ${sceneIdx + 1}/${storyboard.length} (${Math.round(p * 100)}%) · ${audioMood !== "silent" ? audioMood + " music" : "silent"}…`;
 
       ctx.clearRect(0, 0, dims.w, dims.h);
       const curAsset = sceneAssets[sceneIdx];
       drawSceneFrame(ctx, curAsset.img, dims, storyboard[sceneIdx].motion, localP, sceneIdx, curAsset.isReframe);
 
-      // Smooth 0.8s crossfade dissolve into next scene
+      // Smooth crossfade dissolve into next scene
       if (sceneIdx < storyboard.length - 1 && localElapsed > sceneMs - crossfadeMs) {
         const fadeAlpha = Math.max(0, Math.min(1, (localElapsed - (sceneMs - crossfadeMs)) / crossfadeMs));
         const nextAsset = sceneAssets[sceneIdx + 1];
@@ -733,17 +853,32 @@
         ctx.globalAlpha = fadeAlpha;
         drawSceneFrame(ctx, nextAsset.img, dims, storyboard[sceneIdx + 1].motion, 0.02, sceneIdx + 1, nextAsset.isReframe);
         ctx.restore();
+        if (animStyle === "leaks") {
+          const leak = ctx.createRadialGradient(dims.w * fadeAlpha, dims.h * 0.3, 10, dims.w * 0.5, dims.h * 0.5, dims.w * 0.75);
+          leak.addColorStop(0, `rgba(255,214,153,${(0.42 * Math.sin(fadeAlpha * Math.PI)).toFixed(2)})`);
+          leak.addColorStop(1, "transparent");
+          ctx.fillStyle = leak;
+          ctx.fillRect(0, 0, dims.w, dims.h);
+        }
       }
 
-      // Soft ambient floating bokeh particles
+      // Soft ambient floating bokeh particles + extra animation styles
       particles.forEach((pt) => {
         const px = ((pt.x + pt.vx * elapsed * 0.05) % 1 + 1) % 1 * dims.w;
         const py = ((pt.y + pt.vy * elapsed * 0.05) % 1 + 1) % 1 * dims.h;
-        ctx.fillStyle = `rgba(255,255,255,${pt.alpha})`;
+        ctx.fillStyle = animStyle === "neon" ? hexToRgba(accentColor, pt.alpha * 1.3) : `rgba(255,255,255,${pt.alpha})`;
         ctx.beginPath();
         ctx.arc(px, py, pt.r, 0, Math.PI * 2);
         ctx.fill();
       });
+
+      if (animStyle === "neon") {
+        ctx.save();
+        ctx.strokeStyle = hexToRgba(accentColor, 0.32 + 0.18 * Math.sin(elapsed * 0.008));
+        ctx.lineWidth = 3;
+        ctx.strokeRect(10, 10, dims.w - 20, dims.h - 20);
+        ctx.restore();
+      }
 
       // Subtle vignette
       const vig = ctx.createRadialGradient(dims.w / 2, dims.h / 2, dims.w * 0.28, dims.w / 2, dims.h / 2, dims.w * 0.74);
@@ -752,23 +887,39 @@
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, dims.w, dims.h);
 
-      // Timed scene subtitle caption + scene counter badge
+      // Animated audio wave bars when music track or waves style is active
+      if (audioMood !== "silent" && (animStyle === "waves" || animStyle === "neon")) {
+        ctx.save();
+        const barCount = 24;
+        const bw = Math.max(4, Math.floor((dims.w * 0.44) / barCount));
+        const startX = (dims.w - barCount * (bw + 4)) / 2;
+        for (let b = 0; b < barCount; b++) {
+          const amp = 0.25 + 0.75 * Math.abs(Math.sin(elapsed * 0.007 + b * 0.52));
+          const bh = Math.round(amp * dims.h * 0.085);
+          ctx.fillStyle = hexToRgba(accentColor, 0.72);
+          ctx.fillRect(startX + b * (bw + 4), dims.h - bh - (addCaption ? Math.round(dims.h * 0.17) : 22), bw, bh);
+        }
+        ctx.restore();
+      }
+
+      // Timed animated slide-up caption overlay
       if (addCaption && storyboard[sceneIdx].caption) {
         const capAlpha = localP < 0.14 ? localP / 0.14 : localP > 0.86 ? (1 - localP) / 0.14 : 1;
+        const slideOffset = localP < 0.14 ? (1 - localP / 0.14) * 18 : 0;
         ctx.save();
         ctx.globalAlpha = Math.max(0, Math.min(1, capAlpha));
-        const grad = ctx.createLinearGradient(0, dims.h * 0.70, 0, dims.h);
+        const grad = ctx.createLinearGradient(0, dims.h * 0.68, 0, dims.h);
         grad.addColorStop(0, "transparent");
-        grad.addColorStop(1, "rgba(3,7,14,0.88)");
+        grad.addColorStop(1, "rgba(3,7,14,0.90)");
         ctx.fillStyle = grad;
-        ctx.fillRect(0, dims.h * 0.70, dims.w, dims.h * 0.30);
+        ctx.fillRect(0, dims.h * 0.68, dims.w, dims.h * 0.32);
 
-        const fontSize = Math.round(dims.w * 0.031);
-        ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
+        const fontSize = Math.round(dims.w * 0.032);
+        ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
         ctx.textAlign = "center";
         const lines = wrapCanvasText(ctx, storyboard[sceneIdx].caption, dims.w * 0.86);
         ctx.fillStyle = "#F8FAFC";
-        const baseY = dims.h - Math.round(dims.h * 0.065) - (lines.length - 1) * (fontSize * 1.28);
+        const baseY = dims.h - Math.round(dims.h * 0.065) - (lines.length - 1) * (fontSize * 1.28) + slideOffset;
         lines.forEach((ln, li) => {
           ctx.fillText(ln, dims.w / 2, baseY + li * (fontSize * 1.28));
         });
@@ -777,12 +928,12 @@
 
       if (storyboard.length > 1) {
         ctx.save();
-        ctx.fillStyle = "rgba(4,10,22,0.58)";
-        ctx.fillRect(16, 16, 92, 26);
+        ctx.fillStyle = "rgba(4,10,22,0.62)";
+        ctx.fillRect(16, 16, 98, 28);
         ctx.fillStyle = "#E2E8F0";
-        ctx.font = "600 12px system-ui, sans-serif";
+        ctx.font = "700 12px system-ui, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText(`Scene ${sceneIdx + 1}/${storyboard.length}`, 62, 33);
+        ctx.fillText(`Scene ${sceneIdx + 1}/${storyboard.length}`, 65, 34);
         ctx.restore();
       }
 
@@ -849,7 +1000,9 @@
         vid.playsInline = true;
         const capEl = document.createElement("p");
         capEl.className = "helper-text";
-        capEl.textContent = `${prompt} (${durationSec}s · ${result.sceneCount} scene${result.sceneCount > 1 ? "s" : ""} · ${motionMode} · ${result.ext.toUpperCase()} from ${result.sceneSourceLabel})`;
+        capEl.textContent = `${prompt} (${durationSec}s · ${result.sceneCount} scene${result.sceneCount > 1 ? "s" : ""} · ${result.hasAudioTrack ? result.audioMood + " music embedded" : "silent"} · ${result.ext.toUpperCase()} from ${result.sceneSourceLabel})`;
+        const btnRow = document.createElement("div");
+        btnRow.className = "button-row";
         const dlBtn = document.createElement("button");
         dlBtn.type = "button";
         dlBtn.className = "btn btn-primary btn-sm";
@@ -861,9 +1014,29 @@
           document.body.appendChild(a);
           a.click();
           a.remove();
-          showToast(`Saved ${result.ext.toUpperCase()} video directly to your device!`);
+          showToast(`Saved ${result.ext.toUpperCase()} video with audio directly to your device!`);
         };
-        stage.append(vid, capEl, dlBtn);
+        const narrateBtn = document.createElement("button");
+        narrateBtn.type = "button";
+        narrateBtn.className = "btn btn-tonal btn-sm";
+        narrateBtn.textContent = "🔊 Play with Voice Narration";
+        const narrationScript = (result.captions && result.captions.length ? result.captions.join(". ") : prompt);
+        narrateBtn.onclick = () => {
+          vid.currentTime = 0;
+          vid.play().catch(() => {});
+          speakText(narrationScript);
+        };
+        const stopNarBtn = document.createElement("button");
+        stopNarBtn.type = "button";
+        stopNarBtn.className = "btn btn-outline btn-sm";
+        stopNarBtn.textContent = "Stop Voice";
+        stopNarBtn.onclick = () => stopAllAudio();
+        btnRow.append(dlBtn, narrateBtn, stopNarBtn);
+        stage.append(vid, capEl, btnRow);
+
+        if ($("video-voice-check")?.checked) {
+          speakText(narrationScript);
+        }
 
         state.entries.unshift({
           id: uid("vid"),
@@ -1719,14 +1892,38 @@
     window.speechSynthesis.onvoiceschanged = refreshSystemVoices;
   }
 
-  function pickSystemVoice(profile) {
+  function detectScriptLangPrefix(text) {
+    if (!text) return "";
+    if (/[\u0C80-\u0CFF]/.test(text)) return "kn"; // Kannada
+    if (/[\u0900-\u097F]/.test(text)) return "hi"; // Hindi / Marathi / Nepali / Sanskrit
+    if (/[\u0B80-\u0BFF]/.test(text)) return "ta"; // Tamil
+    if (/[\u0C00-\u0C7F]/.test(text)) return "te"; // Telugu
+    if (/[\u0D00-\u0D7F]/.test(text)) return "ml"; // Malayalam
+    if (/[\u0980-\u09FF]/.test(text)) return "bn"; // Bengali
+    if (/[\u0A80-\u0AFF]/.test(text)) return "gu"; // Gujarati
+    if (/[\u0A00-\u0A7F]/.test(text)) return "pa"; // Punjabi
+    if (/[\u0600-\u06FF]/.test(text)) return "ar"; // Arabic / Urdu / Persian
+    if (/[\u3040-\u30FF]/.test(text)) return "ja"; // Japanese
+    if (/[\uAC00-\uD7AF]/.test(text)) return "ko"; // Korean
+    if (/[\u4E00-\u9FFF]/.test(text)) return "zh"; // Chinese
+    if (/[\u0400-\u04FF]/.test(text)) return "ru"; // Russian / Cyrillic
+    if (/[\u0E00-\u0E7F]/.test(text)) return "th"; // Thai
+    return "";
+  }
+
+  function pickSystemVoice(profile, textSample = "") {
     if (!cachedVoices.length) refreshSystemVoices();
     if (!cachedVoices.length) return null;
-    const langPrefix = (navigator.language || "en").slice(0, 2).toLowerCase();
+    if (state.selectedSystemVoiceName) {
+      const exact = cachedVoices.find((v) => v.name === state.selectedSystemVoiceName);
+      if (exact) return exact;
+    }
+    const detected = detectScriptLangPrefix(textSample);
+    const langPrefix = detected || (navigator.language || "en").slice(0, 2).toLowerCase();
     const sameLang = cachedVoices.filter((v) => (v.lang || "").toLowerCase().startsWith(langPrefix));
     const pool = sameLang.length ? sameLang : cachedVoices;
-    const femaleTokens = ["female", "woman", "girl", "samantha", "zira", "aria", "jenny", "eva", "karen", "moira", "tessa", "victoria", "google us english", "sfg", "tpc"];
-    const maleTokens = ["male", "man", "boy", "david", "daniel", "alex", "mark", "guy", "fred", "oliver", "george", "arthur", "google uk english male", "iom", "rjs"];
+    const femaleTokens = ["female", "woman", "girl", "samantha", "zira", "aria", "jenny", "eva", "karen", "moira", "tessa", "victoria", "heera", "swara", "sapna", "google us english", "sfg", "tpc"];
+    const maleTokens = ["male", "man", "boy", "david", "daniel", "alex", "mark", "guy", "fred", "oliver", "george", "arthur", "madhur", "ravi", "prabhat", "google uk english male", "iom", "rjs"];
     const desired = profile.preferFemale ? femaleTokens : maleTokens;
     const opposite = profile.preferFemale ? maleTokens : femaleTokens;
     return pool.find((v) => {
@@ -1735,26 +1932,31 @@
     }) || pool.find((v) => desired.some((t) => (v.name || "").toLowerCase().includes(t))) || pool[0] || null;
   }
 
-  function speakText(text, onEnd) {
+  function speakText(text, onEnd, opts = {}) {
     if (!("speechSynthesis" in window)) {
       showToast("Speech synthesis is not supported in this browser.");
       if (onEnd) onEnd();
       return;
     }
-    window.speechSynthesis.cancel();
-    const profile = VOICE_PROFILES[state.voiceProfile] || VOICE_PROFILES.girl;
+    if (!opts.keepQueue) window.speechSynthesis.cancel();
+    const profile = VOICE_PROFILES[opts.presetId || state.voiceProfile] || VOICE_PROFILES.girl;
     const u = new SpeechSynthesisUtterance(text);
-    const chosen = pickSystemVoice(profile);
-    if (chosen) u.voice = chosen;
-    u.rate = Math.max(0.6, Math.min(2.0, state.voiceRate));
-    u.pitch = Math.max(0.55, Math.min(1.80, state.voicePitch));
+    const chosen = (opts.systemVoiceName && cachedVoices.find((v) => v.name === opts.systemVoiceName)) || pickSystemVoice(profile, text);
+    if (chosen) {
+      u.voice = chosen;
+      u.lang = chosen.lang;
+    }
+    const baseRate = typeof opts.rate === "number" ? opts.rate : state.voiceRate;
+    const basePitch = typeof opts.pitch === "number" ? opts.pitch : state.voicePitch;
+    u.rate = Math.max(0.55, Math.min(2.0, baseRate));
+    u.pitch = Math.max(0.50, Math.min(1.90, basePitch));
     u.onstart = () => {
       isSpeaking = true;
-      speechWordPulse = 0.82;
+      speechWordPulse = 0.84;
     };
     u.onboundary = (e) => {
       const len = Math.max(1, Math.min(10, e.charLength || 4));
-      speechWordPulse = 0.48 + (len / 10) * 0.52;
+      speechWordPulse = 0.50 + (len / 10) * 0.50;
     };
     u.onend = () => {
       isSpeaking = false;
@@ -1897,7 +2099,7 @@
   }
 
   // ---------- Interactive 3D Talking AI Avatar ----------
-  const avatarCanvases = ["voice-avatar-canvas", "companion-avatar-canvas", "reader-avatar-canvas"];
+  const avatarCanvases = ["voice-avatar-canvas", "companion-avatar-canvas", "reader-avatar-canvas", "livecall-avatar-canvas", "song-avatar-canvas"];
   function setupAvatarDrag(canvas) {
     let dragging = false;
     let lastX = 0;
@@ -2256,6 +2458,7 @@
       fetch("./styles.css").then((r) => r.text()),
       fetch("./app.js").then((r) => r.text()),
       fetch("./studio_pro.js").then((r) => r.text()).catch(() => ""),
+      fetch("./song_voices.js").then((r) => r.text()).catch(() => ""),
       fetch("./icon.svg").then((r) => r.text()).catch(() => ""),
       fetch("./avatar_bust.png").then((r) => r.blob()).then((b) => new Promise((res) => {
         const fr = new FileReader();
@@ -2263,12 +2466,13 @@
         fr.readAsDataURL(b);
       })).catch(() => "")
     ])
-      .then(([css, js, proJs, svg, bustDataUrl]) => {
+      .then(([css, js, proJs, songJs, svg, bustDataUrl]) => {
         const clone = document.documentElement.cloneNode(true);
         clone.querySelector('link[href="./styles.css"]')?.remove();
         clone.querySelector('link[href="./manifest.json"]')?.remove();
         clone.querySelector('script[src="./app.js"]')?.remove();
         clone.querySelector('script[src="./studio_pro.js"]')?.remove();
+        clone.querySelector('script[src="./song_voices.js"]')?.remove();
         clone.querySelector("#auth-gate")?.classList.remove("hidden");
         clone.querySelector("#app-shell")?.classList.add("hidden");
         clone.querySelector("#reader-modal")?.classList.add("hidden");
@@ -2298,6 +2502,12 @@
           const proEl = document.createElement("script");
           proEl.textContent = proJs;
           clone.querySelector("body")?.appendChild(proEl);
+        }
+
+        if (songJs) {
+          const songEl = document.createElement("script");
+          songEl.textContent = songJs;
+          clone.querySelector("body")?.appendChild(songEl);
         }
 
         downloadText("<!DOCTYPE html>\n" + clone.outerHTML, "AetherStudio_Website.html", "text/html;charset=utf-8");
@@ -2747,14 +2957,53 @@
     getApiKey: () => (state.apiKey || "").trim(),
     getTextModel: () => (state.textModel || "gemini-3.5-flash-lite").trim().replace(/^models\//, ""),
     getVoiceProfile: () => state.voiceProfile || "girl",
+    getAllVoicePresets: () => Object.values(VOICE_PROFILES),
+    getSystemVoices: () => {
+      if (!cachedVoices.length) refreshSystemVoices();
+      return cachedVoices;
+    },
+    getVoiceState: () => ({
+      presetId: state.voiceProfile || "girl",
+      systemVoiceName: state.selectedSystemVoiceName || "",
+      rate: state.voiceRate,
+      pitch: state.voicePitch
+    }),
     setVoiceProfile: (id) => {
       if (VOICE_PROFILES[id]) {
         state.voiceProfile = id;
         state.voiceRate = VOICE_PROFILES[id].rate;
         state.voicePitch = VOICE_PROFILES[id].pitch;
+        if ($("voice-rate-slider")) $("voice-rate-slider").value = String(state.voiceRate);
+        if ($("voice-rate-val")) $("voice-rate-val").textContent = `${state.voiceRate.toFixed(2)}x`;
+        if ($("voice-pitch-slider")) $("voice-pitch-slider").value = String(state.voicePitch);
+        if ($("voice-pitch-val")) $("voice-pitch-val").textContent = state.voicePitch.toFixed(2);
+        if ($("active-voice-badge")) $("active-voice-badge").textContent = VOICE_PROFILES[id].label;
+        document.querySelectorAll("#voice-profile-grid .voice-card").forEach((c) => c.classList.toggle("active", c.dataset.voice === id));
+        if (!state.isGuest) persist();
       }
     },
-    speak: (text, onEnd) => speakText(text, onEnd),
+    setSystemVoice: (voiceName) => {
+      state.selectedSystemVoiceName = voiceName || "";
+      if ($("active-voice-badge")) {
+        $("active-voice-badge").textContent = state.selectedSystemVoiceName
+          ? state.selectedSystemVoiceName.slice(0, 22)
+          : (VOICE_PROFILES[state.voiceProfile]?.label || "Girl");
+      }
+      if (!state.isGuest) persist();
+    },
+    getAiLanguage: () => state.aiLanguage || "auto",
+    setAiLanguage: (lang) => {
+      state.aiLanguage = (lang || "auto").trim() || "auto";
+      if (!state.isGuest) persist();
+      updateHeader();
+    },
+    setSpeakingVisual: (active, pulse = 0.65) => {
+      isSpeaking = Boolean(active);
+      speechWordPulse = active ? pulse : 0;
+    },
+    callGeminiText: (prompt, historyTurns = []) => callGeminiText(prompt, historyTurns),
+    speak: (text, onEnd, opts) => speakText(text, onEnd, opts),
+    stopAllAudio: () => stopAllAudio(),
     toast: (msg) => showToast(msg),
     download: (content, filename, mime) => downloadText(content, filename, mime),
     switchTab: (tab) => switchTab(tab)

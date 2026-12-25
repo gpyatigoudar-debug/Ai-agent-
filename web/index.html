@@ -76,7 +76,10 @@
         <nav class="site-nav-links" aria-label="Website navigation">
           <button class="nav-item active" data-tab="chat" type="button">Chat</button>
           <button class="nav-item" data-tab="imagine" type="button">Imagine</button>
-          <button class="nav-item" data-tab="voice" type="button">Voice</button>
+          <button class="nav-item" data-tab="voice" type="button">Voice &amp; 3D</button>
+          <button class="nav-item" data-tab="livecam" type="button">Live Call</button>
+          <button class="nav-item" data-tab="song" type="button">Songs</button>
+          <button class="nav-item" data-tab="builder" type="button">Builder</button>
           <button class="nav-item" data-tab="analyze" type="button">Analyze</button>
           <button class="nav-item" data-tab="vault" type="button">Vault</button>
           <button class="nav-item" data-tab="insights" type="button">Insights</button>
@@ -97,7 +100,10 @@
       <nav class="mobile-web-nav" aria-label="Mobile website navigation">
         <button class="nav-item active" data-tab="chat" type="button">Chat</button>
         <button class="nav-item" data-tab="imagine" type="button">Imagine</button>
-        <button class="nav-item" data-tab="voice" type="button">Voice</button>
+        <button class="nav-item" data-tab="voice" type="button">Voice &amp; 3D</button>
+        <button class="nav-item" data-tab="livecam" type="button">Live Call</button>
+        <button class="nav-item" data-tab="song" type="button">Songs</button>
+        <button class="nav-item" data-tab="builder" type="button">Builder</button>
         <button class="nav-item" data-tab="analyze" type="button">Analyze</button>
         <button class="nav-item" data-tab="vault" type="button">Vault</button>
         <button class="nav-item" data-tab="insights" type="button">Insights</button>
@@ -133,7 +139,11 @@
                 <option value="Code Architect">Code Architect</option>
                 <option value="Creative Writer">Creative Writer</option>
                 <option value="Support Specialist">Support Specialist</option>
+                <option value="Songwriter & Poet">Songwriter &amp; Poet</option>
+                <option value="Translator (Every Language)">Translator (Every Language)</option>
               </select>
+              <select id="global-lang-select" class="compact-select lang-select" aria-label="AI output language"></select>
+              <input id="global-lang-custom" type="text" class="compact-select hidden" placeholder="Type any language…" aria-label="Custom language name" />
               <button id="chat-clear-btn" class="btn btn-ghost btn-sm" type="button">Clear</button>
             </div>
             <div id="chat-messages" class="chat-messages"></div>
@@ -264,6 +274,26 @@
                       <option value="drift">Cinematic Drift</option>
                     </select>
                   </div>
+                  <div class="control-group" id="video-audio-group">
+                    <span class="field-label">Music &amp; Audio Track</span>
+                    <select id="video-audio-mood" class="compact-select">
+                      <option value="cinematic" selected>Cinematic Ambient</option>
+                      <option value="upbeat">Upbeat Pop Beat</option>
+                      <option value="lofi">Lo-Fi Chill</option>
+                      <option value="epic">Epic Dramatic</option>
+                      <option value="acoustic">Peaceful Soft</option>
+                      <option value="silent">No Music (Silent)</option>
+                    </select>
+                  </div>
+                  <div class="control-group" id="video-anim-group">
+                    <span class="field-label">Animation Style</span>
+                    <select id="video-anim-style" class="compact-select">
+                      <option value="cinematic" selected>Smooth Storyboard + Bokeh</option>
+                      <option value="waves">Kinetic Audio Waves + Glow</option>
+                      <option value="neon">Neon Cyber Pulse</option>
+                      <option value="leaks">Light Leaks + Slide Captions</option>
+                    </select>
+                  </div>
                   <div class="control-group hidden" id="video-res-group">
                     <span class="field-label">Resolution</span>
                     <select id="video-resolution" class="compact-select">
@@ -282,7 +312,11 @@
                   </div>
                   <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
                     <input id="video-caption-check" type="checkbox" checked />
-                    Scene subtitle captions
+                    Animated scene captions
+                  </label>
+                  <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                    <input id="video-voice-check" type="checkbox" checked />
+                    Voice narration synced to scenes
                   </label>
                   <span id="video-source-label" class="helper-text">Auto-plans scenes &amp; generates matching free AI keyframes</span>
                 </div>
@@ -291,7 +325,7 @@
                   <button id="video-generate-btn" class="btn btn-primary flex-1" type="button">Create Free Multi-Scene Video</button>
                   <button id="video-cancel-btn" class="btn btn-outline hidden" type="button">Cancel</button>
                 </div>
-                <p id="video-helper-text" class="helper-text">Unlimited &amp; 100% free in your browser — turns a free AI scene (or your own photo) into a smooth animated video with camera motion and glowing bokeh particles. Downloads directly to your PC or phone.</p>
+                <p id="video-helper-text" class="helper-text">Unlimited &amp; 100% free in your browser — bakes real synthesized music &amp; transition SFX directly into the video file, adds animated captions/waves/bokeh, and syncs live voice narration in your chosen voice during playback.</p>
               </div>
               <div id="video-output" class="panel-card stage-card">
                 <p class="muted-center">Ready to render — generated videos play right here and save directly to your PC or phone.</p>
@@ -313,14 +347,20 @@
                 </div>
               </div>
               <div class="meter-track"><div id="voice-wave-fill" class="meter-fill"></div></div>
+              <div class="button-row" style="width:100%;">
+                <button id="voice-start-3d-call-btn" class="btn btn-primary flex-1" type="button">🎙️ 3D Voice Conversation</button>
+                <button id="voice-start-cam-call-btn" class="btn btn-tonal flex-1" type="button">📷 3D Camera Conversation</button>
+                <button id="voice-open-song-btn" class="btn btn-outline" type="button">🎵 Song Studio</button>
+              </div>
             </div>
 
             <div class="panel-card">
               <div class="row-between wrap-row">
                 <div>
-                  <h3>Choose Voice (4 Profiles)</h3>
-                  <p class="helper-text">Tap any voice to switch &amp; hear a live preview with mouth movement.</p>
+                  <h3>Quick Voices (4 Profiles)</h3>
+                  <p class="helper-text">Tap any quick voice or pick from all 24 stylized presets &amp; every installed browser/device language voice below.</p>
                 </div>
+                <span id="active-voice-badge" class="status-pill">Girl</span>
               </div>
               <div class="voice-grid" id="voice-profile-grid">
                 <button class="voice-card active" data-voice="girl" type="button">
@@ -340,6 +380,39 @@
                   <span>Deep older</span>
                 </button>
               </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="row-between wrap-row">
+                <div>
+                  <h3>All Voices &amp; Every Language Library</h3>
+                  <p class="helper-text">24 expressive vocal styles + every real software/OS voice installed on your phone or PC across all languages. Works in Chat, 3D Calls, Videos &amp; Songs.</p>
+                </div>
+                <span id="sys-voices-count" class="status-pill">Loading voices…</span>
+              </div>
+              <div class="control-row">
+                <div class="control-group">
+                  <span class="field-label">Search Presets</span>
+                  <input id="all-voices-search" type="text" class="text-input" placeholder="Search singer, anime, deep, calm, hero…" />
+                </div>
+                <div class="control-group">
+                  <span class="field-label">Filter Installed OS Voices by Language</span>
+                  <select id="all-voices-lang-filter" class="compact-select">
+                    <option value="all">All Installed Languages</option>
+                  </select>
+                </div>
+              </div>
+              <div id="voice-presets-grid" class="preset-voice-grid"></div>
+              <div class="divider"></div>
+              <label class="field-label" for="system-voices-select">Every Real Software / Device Voice Installed on This PC or Phone</label>
+              <div class="button-row">
+                <select id="system-voices-select" class="compact-select flex-1">
+                  <option value="">Auto-Match Best Voice for Language &amp; Preset</option>
+                </select>
+                <button id="system-voice-test-btn" class="btn btn-primary btn-sm" type="button">Test Selected</button>
+                <button id="system-voice-reset-btn" class="btn btn-outline btn-sm" type="button">Auto</button>
+              </div>
+              <p class="helper-text">Tip: Windows, Android, Edge, and Chrome install voices for Hindi, Kannada, Tamil, Telugu, Spanish, Arabic, Japanese, Korean, and more. Note: proprietary celebrity/cloud clone voices (e.g., ElevenLabs/Suno) require paid external servers.</p>
             </div>
 
             <div class="panel-card">
@@ -403,16 +476,23 @@
                   <button id="livecam-flip-btn" class="btn btn-outline btn-sm" type="button">Flip Camera</button>
                   <button id="livecam-stop-btn" class="btn btn-ghost btn-sm hidden" type="button">Stop Cam</button>
                 </div>
+                <select id="livecall-lang-select" class="compact-select lang-select" aria-label="Live call reply language"></select>
                 <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
                   <input id="livecam-speak-check" type="checkbox" checked />
-                  Speak replies aloud (Girl/Boy/Child/Elder)
+                  Speak aloud (Active Voice)
                 </label>
               </div>
 
-              <div class="livecam-stage">
-                <video id="livecam-video" autoplay playsinline muted></video>
-                <div id="livecam-placeholder" class="muted-center">Tap <strong>Start Voice-to-Voice Call</strong> to talk hands-free, or <strong>Start Camera-to-Voice Call</strong> to show things live while talking.</div>
-                <div id="livecam-caption" class="livecam-caption hidden"></div>
+              <div class="livecall-split">
+                <div class="mini-avatar-call">
+                  <canvas id="livecall-avatar-canvas" width="320" height="240" aria-label="Talking 3D avatar during live call"></canvas>
+                  <span class="stage-hint">Live 3D Avatar · Lip-Sync Active</span>
+                </div>
+                <div class="livecam-stage">
+                  <video id="livecam-video" autoplay playsinline muted></video>
+                  <div id="livecam-placeholder" class="muted-center">Tap <strong>Start Voice-to-Voice Call</strong> to talk hands-free with the 3D avatar, or <strong>Start Camera-to-Voice Call</strong> to show things live while talking.</div>
+                  <div id="livecam-caption" class="livecam-caption hidden"></div>
+                </div>
               </div>
 
               <div class="row-between wrap-row">
@@ -434,6 +514,109 @@
               <div id="livecam-log" class="stack-list">
                 <p class="muted-center">Your live voice-to-voice and camera-to-voice conversation appears here.</p>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SONG & VOCAL STUDIO VIEW -->
+        <section id="tab-song" class="tab-view" aria-label="Song and Vocal Studio">
+          <div class="scroll-panel">
+            <div class="panel-card">
+              <div class="row-between wrap-row">
+                <div>
+                  <h3>Song &amp; Vocal Studio · Script → Complete Song</h3>
+                  <p class="helper-text">Write lyrics in <strong>any language in the world</strong> from your script, pick a genre/scale/tempo &amp; any voice, sing live with the 3D avatar, and download a stereo <strong>.WAV</strong> song (chords + bass + drums + melody lead).</p>
+                </div>
+                <span id="song-status-pill" class="status-pill">READY</span>
+              </div>
+
+              <label class="field-label" for="song-script-input">Your Script / Story / Topic / Mood</label>
+              <textarea id="song-script-input" class="text-input" rows="3" placeholder="Example: A hopeful song about chasing big dreams under starry skies with friends, rising energy in the chorus"></textarea>
+
+              <div class="control-row">
+                <div class="control-group">
+                  <span class="field-label">Song Language</span>
+                  <select id="song-lang-select" class="compact-select lang-select"></select>
+                </div>
+                <div class="control-group hidden" id="song-lang-custom-group">
+                  <span class="field-label">Custom Language</span>
+                  <input id="song-lang-custom" type="text" class="text-input" placeholder="e.g., Tulu, Swahili, Nepali" />
+                </div>
+                <div class="control-group">
+                  <span class="field-label">Genre / Style</span>
+                  <select id="song-genre" class="compact-select">
+                    <option value="pop" selected>Pop Anthem</option>
+                    <option value="melody">Melody / Emotional Ballad</option>
+                    <option value="indian">Indian Cinematic / Bollywood</option>
+                    <option value="rap">Hip-Hop / Rap Flow</option>
+                    <option value="lofi">Lo-Fi Chill</option>
+                    <option value="edm">EDM / Dance Energy</option>
+                    <option value="rock">Modern Rock</option>
+                    <option value="classical">Classical / Devotional</option>
+                    <option value="lullaby">Sweet Lullaby / Kids</option>
+                    <option value="acoustic">Warm Acoustic</option>
+                  </select>
+                </div>
+                <div class="control-group">
+                  <span class="field-label">Musical Key / Scale</span>
+                  <select id="song-scale" class="compact-select">
+                    <option value="C_major" selected>C Major (Bright)</option>
+                    <option value="G_major">G Major (Happy)</option>
+                    <option value="F_major">F Major (Warm)</option>
+                    <option value="A_minor">A Minor (Emotional)</option>
+                    <option value="D_minor">D Minor (Deep/Epic)</option>
+                    <option value="pentatonic">Pentatonic (World)</option>
+                    <option value="raga">Raga Bhairav (Indian)</option>
+                  </select>
+                </div>
+                <div class="control-group slider-row">
+                  <label for="song-bpm">Tempo: <strong id="song-bpm-val">108 BPM</strong></label>
+                  <input id="song-bpm" type="range" min="65" max="155" step="1" value="108" />
+                </div>
+              </div>
+
+              <div class="control-row">
+                <div class="control-group flex-1">
+                  <span class="field-label">Singing Voice (All 24 Presets + Installed Device Voices)</span>
+                  <select id="song-voice-select" class="compact-select"></select>
+                </div>
+                <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                  <input id="song-fx-autotune" type="checkbox" checked />
+                  Melody Vocal Synth Lead (in .WAV)
+                </label>
+                <label class="helper-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                  <input id="song-fx-reverb" type="checkbox" checked />
+                  Studio Hall Reverb
+                </label>
+              </div>
+
+              <div class="button-row">
+                <button id="song-write-btn" class="btn btn-primary" type="button">✨ Write Song Lyrics from Script</button>
+                <button id="song-play-btn" class="btn btn-tonal" type="button">🎤 Sing Song Live</button>
+                <button id="song-stop-btn" class="btn btn-outline hidden" type="button">⏹ Stop</button>
+                <button id="song-download-wav-btn" class="btn btn-outline" type="button">⬇ Download Song (.WAV)</button>
+                <button id="song-download-lyrics-btn" class="btn btn-ghost" type="button">Lyrics (.TXT)</button>
+              </div>
+              <p class="helper-text">Free browser synthesis builds a real stereo 44.1 kHz .WAV track (chords, bass, drums, arpeggio &amp; vocal melody lead) and sings every lyric line live in your chosen voice with musical pitch contours &amp; 3D lip-sync. (Photorealistic human studio vocal cloning like Suno/Udio requires paid cloud GPU servers.)</p>
+            </div>
+
+            <div class="song-stage-grid">
+              <div class="panel-card mini-avatar-call">
+                <canvas id="song-avatar-canvas" width="320" height="240" aria-label="Singing 3D avatar"></canvas>
+                <canvas id="song-viz-canvas" width="320" height="68" aria-label="Song audio waveform visualizer"></canvas>
+                <span class="stage-hint">Live Singing Avatar &amp; Beat Visualizer</span>
+              </div>
+              <div class="panel-card">
+                <h3>Lyrics &amp; Live Karaoke</h3>
+                <div id="song-karaoke-box" class="karaoke-box">
+                  <p class="muted-center">Write lyrics from your script above (or paste your own lyrics below), then tap <strong>Sing Song Live</strong>!</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <label class="field-label" for="song-lyrics-output">Song Lyrics &amp; Structure (Editable — Sing Directly or Export)</label>
+              <textarea id="song-lyrics-output" class="text-input" rows="8" placeholder="[Verse 1]&#10;Write or paste lyrics here in any language…&#10;&#10;[Chorus]&#10;Your hook goes here…"></textarea>
             </div>
           </div>
         </section>
@@ -817,5 +1000,6 @@
 
   <script src="./app.js"></script>
   <script src="./studio_pro.js"></script>
+  <script src="./song_voices.js"></script>
 </body>
 </html>

@@ -1,10 +1,11 @@
-const CACHE_NAME = "aether-studio-web-v8";
+const CACHE_NAME = "aether-studio-web-v9";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
   "./studio_pro.js",
+  "./song_voices.js",
   "./manifest.json",
   "./icon.svg",
   "./avatar_bust.png"

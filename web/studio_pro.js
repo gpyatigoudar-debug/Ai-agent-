@@ -216,9 +216,13 @@
     appendCamLog("You", frame ? `[Camera] ${q}` : q);
 
     try {
-      const sysPrompt = frame
+      const activeLang = bridge().getAiLanguage?.() || "auto";
+      const langClause = activeLang && activeLang !== "auto"
+        ? ` Always speak and write your reply strictly in ${activeLang}.`
+        : " Match the language the user speaks in (supports every world language).";
+      const sysPrompt = (frame
         ? "You are Aether, talking live in a real-time Camera-to-Voice phone call. You can see the user's live camera frame on every turn. Answer naturally, warmly, and concisely in 1-3 short spoken sentences (no markdown bullets)."
-        : "You are Aether, talking live in a real-time Voice-to-Voice phone call. Answer naturally, warmly, and concisely in 1-3 short spoken sentences (no markdown bullets).";
+        : "You are Aether, talking live in a real-time Voice-to-Voice phone call. Answer naturally, warmly, and concisely in 1-3 short spoken sentences (no markdown bullets).") + langClause;
 
       const reply = await callGeminiConversation(q, callHistory, frame, sysPrompt);
       if (fromVoiceCall && (!callMode || activeGen !== callGen)) return;
@@ -1149,6 +1153,12 @@ requestAnimationFrame(loop);`
     });
     $("agent-chat-close-btn")?.addEventListener("click", () => $("agent-chat-card")?.classList.add("hidden"));
     $("agent-chat-send-btn")?.addEventListener("click", sendAgentMessage);
+
+    window.AetherLiveCall = {
+      start: (mode) => startLiveCall(mode),
+      end: () => endLiveCall(),
+      isActive: () => callMode !== null
+    };
   }
 
   if (document.readyState === "loading") {
